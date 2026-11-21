@@ -127,6 +127,9 @@ export interface Animal {
   nextBloodMealAge?: number;
   mosquitoFed?: boolean;
   lastPreyAt?: number;
+  listening?: { mouse: number; untilAge: number; x?: number; z?: number };
+  mousePatch?: { x: number; z: number; seenAt: number };
+  foxSearch?: { x: number; z: number; until: number };
   wolfSearch?: { x: number; z: number; until: number };
   webScout?: { x: number; z: number; until: number; silk?: boolean; natal?: boolean };
   webHeldUntilAge?: number;
@@ -144,6 +147,8 @@ export interface Animal {
   bodyTemperature: number;
   infection: number;
   oxygen: number;
+  recentMeals?: { food: import("./food-energy.ts").Food; age: number; energy: number }[];
+  recentActions?: { state: Animal["state"]; age: number; energy: number; target: number; threat: number }[];
   deathCause?: DeathCause;
   diedAt?: number;
   killedBy?: number;

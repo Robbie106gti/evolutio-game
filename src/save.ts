@@ -465,6 +465,16 @@ export function decodeSave(raw: string): Session {
         !number(a.web.z, -WORLD_RADIUS, WORLD_RADIUS) || !number(a.web.expires) || !Number.isInteger(a.web.prey) || a.web.prey < 0)) ||
       (a.natalDispersal !== undefined && typeof a.natalDispersal !== "boolean") ||
       (a.lastPreyAt !== undefined && !number(a.lastPreyAt)) ||
+      (a.listening !== undefined && (!a.listening || a.species !== "fox" ||
+        !Number.isSafeInteger(a.listening.mouse) || a.listening.mouse <= 0 || !number(a.listening.untilAge) ||
+        ((a.listening.x !== undefined || a.listening.z !== undefined) &&
+          (!number(a.listening.x, -WORLD_RADIUS, WORLD_RADIUS) || !number(a.listening.z, -WORLD_RADIUS, WORLD_RADIUS))))) ||
+      (a.mousePatch !== undefined && (!a.mousePatch || !["fox", "cat", "wolf"].includes(a.species) ||
+        !number(a.mousePatch.x, -WORLD_RADIUS, WORLD_RADIUS) || !number(a.mousePatch.z, -WORLD_RADIUS, WORLD_RADIUS) ||
+        !number(a.mousePatch.seenAt))) ||
+      (a.foxSearch !== undefined && (!a.foxSearch || a.species !== "fox" ||
+        !number(a.foxSearch.x, -WORLD_RADIUS, WORLD_RADIUS) || !number(a.foxSearch.z, -WORLD_RADIUS, WORLD_RADIUS) ||
+        !number(a.foxSearch.until))) ||
       (a.wolfSearch !== undefined && (!a.wolfSearch || a.species !== "wolf" ||
         !number(a.wolfSearch.x, -WORLD_RADIUS, WORLD_RADIUS) || !number(a.wolfSearch.z, -WORLD_RADIUS, WORLD_RADIUS) ||
         !number(a.wolfSearch.until))) ||

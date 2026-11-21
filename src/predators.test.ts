@@ -46,6 +46,24 @@ for (const species of ["cat", "fox", "wolf"] as const) {
   );
   assert(!laysEggs(species), "Mammalian predators have live young");
 }
+for (const species of ["fox", "cat", "wolf"] as const) {
+  const { world, predator } = setup(species);
+  const mouse = world.addAnimal("grazer", undefined, "mouse");
+  Object.assign(mouse, { x: predator.x + 4, z: predator.z, energy: 90 });
+  world.step(0.1);
+  const patch = predator.mousePatch;
+  assert(patch && patch.x === -26, species + " remembers the mouse sighting");
+  const restored = decodeSave(encodeSave({ world, rate: 1, paused: true, selected: predator.id })).world;
+  const hunter = restored.animals.find(a => a.id === predator.id)!;
+  restored.animals = [hunter];
+  restored.step(0.1);
+  assert(hunter.state === "Revisiting mouse patch" && hunter.mousePatch?.x === patch.x,
+    species + " revisits the saved position after losing prey");
+  Object.assign(hunter, { x: patch.x, z: patch.z });
+  restored.step(0.1);
+  assert(!hunter.mousePatch, species + " moves on from an empty patch");
+}
+
 const roaming = setup("wolf");
 Object.assign(roaming.predator, { x: -67, z: 5, angle: Math.PI, age: 60 });
 roaming.world.time = 90;

@@ -53,6 +53,8 @@ export const ANIMAL_STATES = [
   "Returning to catch",
   "Recovering",
   "Stalking",
+  "Listening for mouse",
+  "Revisiting mouse patch",
   "Pursuing prey",
   "Waiting in ambush",
   "Sprinting",

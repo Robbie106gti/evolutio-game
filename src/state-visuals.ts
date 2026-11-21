@@ -44,7 +44,7 @@ export function animalPose(a: Animal) {
     "Feeding on catch",
     "Aquatic feeding",
   ].includes(a.state);
-  const stalking = a.state === "Stalking";
+  const stalking = a.state === "Stalking" || a.state === "Listening for mouse";
   const sprinting = a.state === "Sprinting" || a.state === "Fleeing";
   const moving = !still.has(a.state) || (a.species === "fish" && a.state === "Aquatic feeding");
   const frogHop =

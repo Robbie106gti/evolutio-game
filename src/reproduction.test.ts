@@ -276,7 +276,7 @@ for (const species of Object.keys(SPECIES) as Species[]) {
   assert.ok(young.every((c) => c.otherParent === b.id));
   if (species === "fish") assert.equal(young.length, 3, "Fish release a smaller clutch per spawn");
   const investment = species === "mosquito" || species === "fly" || species === "ant" || species === "fish" ? 14 :
-    species === "spider" ? 16 : 32;
+    species === "spider" || species === "frog" ? 16 : 32;
   assert.ok(a.energy <= 125 - investment); // Buried eggs can cost additional digging energy.
 }
 

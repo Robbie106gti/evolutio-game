@@ -1,5 +1,5 @@
 import { collectSeed, dropSeed } from "./seed-dispersal.ts";
-import { ANIMAL_ENERGY_CAPACITY, worthBrowsing, harvestPlant, ingestPlantFood, ingest, mealYield } from "./food-energy.ts";
+import { ANIMAL_ENERGY_CAPACITY, worthBrowsing, harvestPlant, ingestPlantFood, ingest, maintenanceRate, mealYield } from "./food-energy.ts";
 import type { World } from "./sim.ts";
 import type { Animal, Plant } from "./model.ts";
 import {
@@ -158,19 +158,18 @@ export function stepApproximateAnimals(
     a.energy -=
       dt *
       (sleep ? 0.65 : 1) *
-      (0.025 * (g.insulation ** 2 + g.waterproofing ** 2) +
+      (0.09 * speed * speed * g.size + maintenanceRate(a.species) * (0.025 * (g.insulation ** 2 + g.waterproofing ** 2) +
         0.015 * g.endurance ** 2 +
         0.02 * g.longevity ** 2 +
         0.015 / g.maturation +
         0.025 * (g.droughtTolerance + g.immunity + g.swimming) +
         0.075 * g.size * g.length +
-        0.09 * speed * speed * g.size +
         0.02 * g.cadence ** 2 +
         0.025 * g.limbs +
         0.013 * g.neurons +
         0.004 * g.sense +
         eyesightCost(g.eyesight) +
-        0.01 * g.digging ** 2);
+        0.01 * g.digging ** 2));
     if (a.energy <= 0) {
       a.deathCause = "starvation";
       continue;

@@ -1178,6 +1178,7 @@ function frame(now: number) {
   if (
     !paused &&
     !document.hidden &&
+    !($("evolution-journal") as HTMLDialogElement).open &&
     !($("level-select") as HTMLDialogElement).open
   ) {
     acc = Math.min(0.4, acc + dt * rate);
@@ -1739,7 +1740,10 @@ $("open-evolution").onclick = () => {
     a?.id === selected
       ? (a.mouseLineage?.id ?? 0)
       : ([...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0);
-  evolutionView.tab = "overview";
+  const inspected = world.animals.find(b => b.id === selected) ?? world.deceased.find(b => b.id === selected) ?? a;
+  evolutionView.animal = inspected?.id ?? 0;
+  evolutionView.species = inspected?.species;
+  evolutionView.tab = "investigate";
   renderEvolutionJournal();
   ($("evolution-journal") as HTMLDialogElement).showModal();
 };
@@ -1781,6 +1785,7 @@ $("evolution-journal").addEventListener("click", (event) => {
     updateUI();
     return;
   }
+  if (button.dataset.survivalDeath) evolutionView.animal = Number(button.dataset.survivalDeath);
   if (button.dataset.evoTab)
     evolutionView.tab = button.dataset.evoTab as EvolutionView["tab"];
   if (button.dataset.evoBranch !== undefined) {
@@ -1795,6 +1800,11 @@ $("evolution-journal").addEventListener("click", (event) => {
 });
 $("evolution-journal").addEventListener("change", (event) => {
   const input = event.target as HTMLSelectElement;
+  if (input.id === "survival-species" && Object.hasOwn(SPECIES, input.value)) {
+    evolutionView.species = input.value as keyof typeof SPECIES;
+    evolutionView.animal = 0;
+  }
+  if (input.id === "survival-animal") evolutionView.animal = Number(input.value);
   if (input.id === "evo-lineage") evolutionView.branch = Number(input.value);
   if (input.id === "evo-trait") evolutionView.trait = Number(input.value);
   renderEvolutionJournal();

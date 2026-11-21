@@ -1,7 +1,7 @@
 import { markTrail, nextTrailPoint } from "./ant-trails.ts";
 import { crabShoreTarget, turnFromBank } from "./shore-movement.ts";
 import { recordApproach, recordBugStep } from "./bug-routes.ts";
-import { ANIMAL_ENERGY_CAPACITY, browseValue, antCropAvailable, gatherAntCrop, worthBrowsing, growSeedFood, growPlantLiquid, harvestPlant, ingestPlantFood, ingest, mealYield, SEED_FOOD, type FoodTotals, type TreeBrowseDamage } from "./food-energy.ts";
+import { ANIMAL_ENERGY_CAPACITY, browseValue, antCropAvailable, gatherAntCrop, worthBrowsing, growSeedFood, growPlantLiquid, harvestPlant, ingestPlantFood, ingest, eggYield, maintenanceRate, mealYield, SEED_FOOD, type FoodTotals, type TreeBrowseDamage } from "./food-energy.ts";
 import { pondFoodQuery } from "./pond-food.ts";
 import { canGrowCactus } from "./cactus-habitat.ts";
 import { disperseSeed, storeDormantSeed, collectSeed, dropSeed } from "./seed-dispersal.ts";
@@ -89,6 +89,7 @@ import {
   stepRunoff,
   surfaceDepth,
   waterDepth,
+  DAY_LENGTH,
   snakeThermal,
   type Weather,
   type Pond,
@@ -148,17 +149,36 @@ function succulentWater(local: ReturnType<typeof regionalClimate>) {
   return local.moisture + dew;
 }
 
-function wolfSearchTarget(wolf: Animal, time: number, depthAt: (x: number, z: number) => number) {
-  const goal = wolf.wolfSearch;
-  if (goal && goal.until > time && Math.hypot(goal.x - wolf.x, goal.z - wolf.z) > 1) return goal;
-  const direction = wolf.id % 2 ? 1 : -1;
-  for (const turn of [0, 1, -1, 2, -2, 3, -3, 4]) {
-    const heading = wolf.angle + direction * (0.25 + turn * Math.PI / 4);
-    const site = { x: wolf.x + Math.cos(heading) * 10, z: wolf.z + Math.sin(heading) * 10 };
-    if (Math.hypot(site.x, site.z) >= WORLD_RADIUS - 1 || !safeDenRoute(wolf, site, depthAt)) continue;
-    return wolf.wolfSearch = { ...site, until: time + 16 };
+function crossingRoute(a: Animal, destination: { x: number; z: number }, ponds: Pond[]) {
+  const side = Math.sign(a.x - riverX(a.z)) || 1;
+  const other = Math.sign(destination.x - riverX(destination.z)) || -side;
+  let bestZ: number | null = null;
+  let cost = Infinity;
+  for (const z of [a.z, destination.z, ...FORDS]) {
+    const depth = riverDepthAt(z, ponds);
+    if (depth > 0.25 + 0.5 * a.genes.swimming) continue;
+    const x = riverX(z), width = riverWidthAt(z, ponds) + 0.5;
+    const travel = Math.hypot(a.x - x - side * width, a.z - z) +
+      Math.hypot(destination.x - x - other * width, destination.z - z) +
+      depth * width * 20 * (1 - 0.5 * a.genes.swimming);
+    if (travel < cost) { cost = travel; bestZ = z; }
   }
-  delete wolf.wolfSearch;
+  return { z: bestZ, cost };
+}
+
+function landSearchTarget(a: Animal, time: number, depthAt: (x: number, z: number) => number) {
+  const key = a.species === "fox" ? "foxSearch" : "wolfSearch";
+  const goal = a[key];
+  if (goal && goal.until > time && Math.hypot(goal.x - a.x, goal.z - a.z) > 1) return goal;
+  const direction = a.id % 2 ? 1 : -1;
+  for (const turn of [0, 1, -1, 2, -2, 3, -3, 4]) {
+    const heading = a.angle + direction * (0.25 + turn * Math.PI / 4);
+    const site = { x: a.x + Math.cos(heading) * 10, z: a.z + Math.sin(heading) * 10 };
+    if (a.species === "fox" && Math.sign(a.x - riverX(a.z)) !== Math.sign(site.x - riverX(site.z))) continue;
+    if (Math.hypot(site.x, site.z) >= WORLD_RADIUS - 1 || !safeDenRoute(a, site, depthAt)) continue;
+    return a[key] = { ...site, until: time + 16 };
+  }
+  delete a[key];
 }
 
 import { hasDormantEggs, insectEggPatch, insectEggTemperature, insectNurseries, stepInsectEgg } from "./insect-incubation.ts";
@@ -1203,9 +1223,14 @@ export class World {
           (huntsAnimals(a) || a.species === "ant") &&
           Math.abs(a.altitude - embryo.altitude) < 0.7 &&
           (!SPECIES[embryo.species].capabilities.waterEggs || aquatic(a.species) || depthAt(embryo.x, embryo.z) < 0.2) &&
-          Math.hypot(a.x - embryo.x, a.z - embryo.z) < 0.85);
+          Math.hypot(a.x - embryo.x, a.z - embryo.z) < 0.85 &&
+          !(a.species === "fox" && eggYield(embryo, a) < 1 &&
+            animalGrid.findNear(a.x, a.z, 4, mouse =>
+              mouse.species === "mouse" && mouse.energy > 0 && !mouse.nursery &&
+              mouse.state !== "In den" && Math.hypot(mouse.x - a.x, mouse.z - a.z) <= 4 &&
+              canHuntAt(a, mouse, depthAt))));
         if (!eater) return true;
-        ingest(this.foodTotals, eater, "eggs", 2 + 8 * grownBodySize(embryo));
+        ingest(this.foodTotals, eater, "eggs", eggYield(embryo, eater));
         fed.add(eater.id);
         this.eggsLost++;
         return false;
@@ -1543,8 +1568,9 @@ export class World {
           0,
           1,
         );
+        const submergedCroc = a.species === "crocodile" ? clamp(depthAt(a.x, a.z), 0, 1) : 0;
         const localTemp =
-          conditions.temperature -
+          conditions.temperature + submergedCroc * 0.5 * (20 - conditions.temperature) -
           (aquatic(a.species)
             ? 0
             : a.wetness *
@@ -1619,6 +1645,8 @@ export class World {
             b.energy > 0 &&
             canReachPrey(b, a) && (!isInsect(a.species) || visiblyMoving(b)) &&
             Math.hypot(b.x - a.x, b.z - a.z) < 2 &&
+            (a.species !== "mouse" || (b.species !== "fox" && b.species !== "cat") || (b.state !== "Stalking" && b.state !== "Listening for mouse") ||
+              Math.hypot(b.x - a.x, b.z - a.z) < detectionRange(a, b, terrain.get(b.id) ?? coverAt(b), conditions.light, inDen(b))) &&
             (b.state !== "Waiting in ambush" || !concealedAmbush(b, terrain.get(b.id) ?? coverAt(b)) ||
               Math.hypot(b.x - a.x, b.z - a.z) < 0.45 * g.eyesight) &&
             (!burstProfile(b.species) ||
@@ -1638,10 +1666,14 @@ export class World {
         ) {
           if (plantVisitors.has(a.sensedTarget))
             plantVisitors.set(a.sensedTarget, plantVisitors.get(a.sensedTarget)! - 1);
+          const previousMouse = a.species === "fox" && target && "genes" in target && target.species === "mouse"
+            ? target : undefined;
           let bestBrowse = 0;
           target = undefined;
           distance = foodRange;
 
+          let rejectedMouse = false;
+          let bestPreyCost = Infinity;
           const considerTarget = (b: Plant | Animal) => {
             const d = Math.hypot(b.x - a.x, b.z - a.z);
             if (!("genes" in b) && (a.species === "mouse" || a.species === "turtle")) {
@@ -1651,6 +1683,24 @@ export class World {
               const value = browseValue(b, travel, plantVisitors.get(b.id) ?? 0, a.species);
               if (value > bestBrowse) {
                 bestBrowse = value;
+                distance = d;
+                target = b;
+              }
+              return;
+            }
+            if (a.species === "fox" && "genes" in b) {
+              if (d >= foodRange || d >= bestPreyCost || d >= detectionRange(
+                a, b, terrain.get(b.id) ?? coverAt(b), conditions.light, inDen(b))) return;
+              const sameBank = Math.sign(a.x - riverX(a.z)) === Math.sign(b.x - riverX(b.z));
+              const cost = sameBank ? d : Math.max(d, crossingRoute(a, b, this.ponds).cost);
+              // A hungry fox budgets a shorter detour when reserves run low.
+              if (!sameBank && b.species === "mouse" && cost > foodRange * (0.8 + a.energy / 100) &&
+                  depthAt(a.x, a.z) < 0.05) {
+                rejectedMouse = true;
+                return;
+              }
+              if (cost < bestPreyCost) {
+                bestPreyCost = cost;
                 distance = d;
                 target = b;
               }
@@ -1686,6 +1736,11 @@ export class World {
                 if (b.energy > 0 && canReachPrey(a, b)) considerTarget(b);
           }
 
+          if (rejectedMouse && !target) {
+            a.crossingZ = null;
+            a.crossingSide = 0;
+            landSearchTarget(a, this.time, depthAt);
+          }
           threat = predatorGrid.findNear(
             a.x,
             a.z,
@@ -1709,13 +1764,28 @@ export class World {
           );
 
           threat = urgentThreat ?? threat;
-          a.sensedTarget = (target as Plant | Animal | undefined)?.id ?? 0;
+          if (previousMouse && !target && !threat && hungry && !rejectedMouse && previousMouse.energy > 0 &&
+              !inDen(previousMouse) && !previousMouse.nursery && visiblyMoving(previousMouse) &&
+              canReachPrey(a, previousMouse) && Math.sign(a.x - riverX(a.z)) === Math.sign(previousMouse.x - riverX(previousMouse.z)) &&
+              landAt(this.weather.land, previousMouse.x, previousMouse.z).grass > 0.25 &&
+              Math.hypot(a.x - previousMouse.x, a.z - previousMouse.z) <= g.sense * 1.8 &&
+              safeDenRoute(a, previousMouse, depthAt)) {
+            a.listening = { mouse: previousMouse.id, untilAge: a.age + 0.5, x: previousMouse.x, z: previousMouse.z };
+          }
+          const sighted = target as Plant | Animal | undefined;
+          if (sighted && "genes" in sighted && sighted.species === "mouse" &&
+              (a.species === "fox" || a.species === "cat" || a.species === "wolf")) {
+            a.mousePatch = { x: sighted.x, z: sighted.z, seenAt: this.time };
+          }
+          a.sensedTarget = sighted?.id ?? 0;
           if (plantById.has(a.sensedTarget))
             plantVisitors.set(a.sensedTarget, (plantVisitors.get(a.sensedTarget) ?? 0) + 1);
           a.sensedThreat = threat?.id ?? 0;
           a.sensedHungry = hungry;
           a.nextSenseAt = this.time + (threat ? 0.1 : perceptionInterval(a));
         }
+        if (a.listening && (target || threat || !hungry || a.listening.x === undefined ||
+            a.listening.z === undefined || a.age > a.listening.untilAge + 4)) delete a.listening;
         const surroundings = terrain.get(a.id)!;
         let shelter = inDen(a) ? 1 : surroundings.cover;
         const harsh =
@@ -1891,6 +1961,8 @@ export class World {
         if (
           a.species === "snake" &&
           a.bodyTemperature < 27 &&
+          !(target && "genes" in target && target.species === "mouse" && a.bodyTemperature >= 19 &&
+            a.energy < 65 && distance <= 4 && canReachPrey(a, target)) &&
           conditions.sunlight > 0.25 &&
           !threat &&
           a.hydration > 55 &&
@@ -1948,7 +2020,7 @@ export class World {
             if (stationary && Math.abs(a.altitude - eggAltitude) < 0.6 &&
                 Math.floor(a.age) !== Math.floor(a.age - dt)) {
               eggByEmbryo.get(selected.id)!.health = 0;
-              ingest(this.foodTotals, a, "eggs", 2 + 8 * grownBodySize(selected));
+              ingest(this.foodTotals, a, "eggs", eggYield(selected, a));
               needState = "Eating eggs";
             }
           }
@@ -2112,7 +2184,11 @@ export class World {
             delete a.webScout;
           }
           if (a.web && (this.time >= a.web.expires || depthAt(a.web.x, a.web.z) >= 0.15)) delete a.web;
-          if (a.webScout && (a.webScout.until <= this.time || Math.hypot(a.x - a.webScout.x, a.z - a.webScout.z) < 1)) delete a.webScout;
+          if (a.webScout && (a.webScout.until <= this.time || Math.hypot(a.x - a.webScout.x, a.z - a.webScout.z) < 1)) {
+            // Give the new site a full observation interval after arrival.
+            a.lastPreyAt = this.time;
+            delete a.webScout;
+          }
           const natal = !!a.natalDispersal && a.age >= 0.5 + (a.id % 13) * 0.1;
           if (!a.webScout && (natal || this.time - a.lastPreyAt >= (a.energy < 60 ? 8 : 24)) && !threat && !need && !restDue &&
               !a.nursery && !a.reproductive?.target && !a.reproductive?.mate && !a.web?.prey) {
@@ -2293,7 +2369,7 @@ export class World {
         ) {
           const cell = this.weather.land?.[landIndex(a.x, a.z)];
           const wadingDepth = a.species === "frog" ? FROG_WORM_DEPTH : 0.1;
-          if (cell && (a.species !== "spider" || cell.moisture > 0.45) && availableWorms(cell) > 0.002 && depthAt(a.x, a.z) < wadingDepth) {
+          if (cell && (a.species !== "spider" || cell.moisture > 0.45) && availableWorms(cell) > (a.species === "scorpion" ? 0.08 : a.species === "frog" ? 0.04 : 0.002) && depthAt(a.x, a.z) < wadingDepth) {
             if (youngFrog) target = undefined;
             need = { x: a.x, z: a.z };
             needState = "Foraging worms";
@@ -2503,8 +2579,8 @@ export class World {
           this.naturalReproduction && a.reproductive?.target
             ? animalById.get(a.reproductive.target)
             : undefined;
-        const seeksMate = isInsect(a.species) || a.species === "scorpion" || a.species === "spider" ||
-          a.species === "frog" || a.species === "fish" || a.species === "crab";
+        const seeksMate = a.species === "snake" || isInsect(a.species) || a.species === "scorpion" || a.species === "spider" ||
+          a.species === "frog" || a.species === "crocodile" || a.species === "fish" || a.species === "crab";
         if (
           (!need || (seeksMate && ["Seeking habitat", "Foraging", "Eating mushrooms", "Seeking mushrooms", "Seeking remains", "Eating remains", "Foraging worms", "Seeking worms", "Aquatic feeding"].includes(needState))) &&
           !threat &&
@@ -2894,13 +2970,22 @@ export class World {
           a.stamina = Math.max(0, a.stamina - dt * (a.species === "scorpion" ? 20 : 12));
           huntingState = "Sprinting";
         }
+        // A hungry fox can finish its kill or pursue a visible mouse in mild weather.
+        if (a.species === "fox" && !a.nursery && !threat && !thirsty && !deep &&
+            localTemp >= 8 && localTemp <= 32 && a.energy < 70 &&
+            (a.mealEnergy > 0 || (hungry && target && "genes" in target && target.species === "mouse")) &&
+            (needState === "Seeking cover" || needState === "Sheltering" || needState === "Returning home")) {
+          need = undefined;
+          needState = "";
+          stationary = false;
+        }
         if ((hunter || ambusher) && a.mealEnergy > 0 && !need && !threat) {
           const atCatch = Math.hypot(a.mealX - a.x, a.mealZ - a.z) < 1;
           need = { x: a.mealX, z: a.mealZ };
           needState = atCatch ? "Feeding on catch" : "Returning to catch";
           stationary = atCatch;
           if (atCatch) {
-            const bite = Math.min(a.mealEnergy, dt * 3);
+            const bite = Math.min(a.mealEnergy, dt * (a.species === "fox" && a.mealSpecies === "mouse" ? 6 : 3));
             a.mealEnergy -= bite;
             ingest(this.foodTotals, a, a.mealSpecies ?? "older catch", bite);
             a.hydration = Math.min(100, a.hydration + bite * 0.2);
@@ -2908,7 +2993,10 @@ export class World {
           }
         }
         if (hunter) {
-          if (a.species === "wolf" && hungry && !threat && !target &&
+          const patch = a.mousePatch;
+          if (patch && (this.time - patch.seenAt > DAY_LENGTH ||
+              (!target && Math.hypot(a.x - patch.x, a.z - patch.z) < 1.5))) delete a.mousePatch;
+          if ((a.mousePatch || a.species === "wolf" || (a.foxSearch && a.foxSearch.until > this.time) || a.listening) && hungry && !threat && !target &&
               a.mealEnergy <= 0 && needState === "Seeking habitat") {
             need = undefined;
             needState = "";
@@ -2921,7 +3009,10 @@ export class World {
               target = undefined;
             } else if (target) {
               if (a.wolfSearch) delete a.wolfSearch;
-              const inBurst = distance < 4 || a.state === "Sprinting";
+              if (a.foxSearch) delete a.foxSearch;
+              const creeping = (a.species === "cat" || a.species === "fox") && "genes" in target &&
+                target.species === "mouse" && target.sensedThreat !== a.id;
+              const inBurst = distance < (creeping && a.species === "cat" ? 2.8 : 4) || a.state === "Sprinting";
               if (inBurst && a.stamina > 10) {
                 burst = hunter.boost;
                 huntingState = "Sprinting";
@@ -2935,6 +3026,12 @@ export class World {
                 burst = 1.65;
                 a.stamina = Math.max(0, a.stamina - dt * 2.5 / g.endurance);
               } else huntingState = "Stalking";
+            } else if (a.listening?.x !== undefined && a.listening.z !== undefined) {
+              // Follow the last rustle for a short time. Sight can interrupt the pause on any step.
+              need = { x: a.listening.x, z: a.listening.z };
+              stationary = a.age < a.listening.untilAge;
+              needState = stationary ? "Listening for mouse" : "Searching for prey";
+              if (!stationary && Math.hypot(need.x - a.x, need.z - a.z) < 0.65) delete a.listening;
             } else if (a.species === "crocodile") {
               if (depthAt(a.x, a.z) > 0.1) {
                 stationary = true;
@@ -2947,7 +3044,17 @@ export class World {
               }
             } else {
               huntingState = "Searching for prey";
-              if (a.species === "wolf") need = wolfSearchTarget(a, this.time, depthAt);
+              const memory = a.mousePatch;
+              if (memory && Math.sign(a.x - riverX(a.z)) === Math.sign(memory.x - riverX(memory.z)) &&
+                  safeDenRoute(a, memory, depthAt)) {
+                need = memory;
+                needState = "Revisiting mouse patch";
+              } else if (a.species === "wolf") need = landSearchTarget(a, this.time, depthAt);
+              if (!need && a.foxSearch) {
+                if (a.foxSearch.until > this.time && Math.hypot(a.foxSearch.x - a.x, a.foxSearch.z - a.z) > 1)
+                  need = a.foxSearch;
+                else delete a.foxSearch;
+              }
             }
           }
           if (burst === 1)
@@ -2969,6 +3076,12 @@ export class World {
           a.stamina > 20
         ) {
           const destination = need ?? target;
+          if (a.species === "fox" && !need && target && "genes" in target && a.crossingZ !== null &&
+              Math.sign(a.x - riverX(a.z)) === Math.sign(target.x - riverX(target.z)) &&
+              depthAt(a.x, a.z) < 0.05) {
+            a.crossingZ = null;
+            a.crossingSide = 0;
+          }
           if (
             a.crossingZ === null &&
             destination &&
@@ -2976,23 +3089,10 @@ export class World {
               Math.sign(destination.x - riverX(destination.z)) &&
             a.energy < 95
           ) {
-            const side = Math.sign(a.x - riverX(a.z)) || 1,
-              other = Math.sign(destination.x - riverX(destination.z)) || -side;
-            let best = Infinity;
-            for (const z of [a.z, destination.z, ...FORDS]) {
-              if (riverDepthAt(z, this.ponds) > 0.25 + 0.5 * g.swimming)
-                continue;
-              const x = riverX(z),
-                w = riverWidthAt(z, this.ponds) + 0.5;
-              const score =
-                Math.hypot(a.x - x - side * w, a.z - z) +
-                Math.hypot(destination.x - x - other * w, destination.z - z) +
-                riverDepthAt(z, this.ponds) * w * 20 * (1 - 0.5 * g.swimming);
-              if (score < best) {
-                best = score;
-                a.crossingZ = z;
-                a.crossingSide = other;
-              }
+            const route = crossingRoute(a, destination, this.ponds);
+            if (route.z !== null) {
+              a.crossingZ = route.z;
+              a.crossingSide = Math.sign(destination.x - riverX(destination.z)) || 1;
             }
           }
           if (a.crossingZ !== null) {
@@ -3131,8 +3231,11 @@ export class World {
         let effort = clamp(g.activity * 0.65 + 0.25 + drive * 0.25, 0.08, 1);
         if (hunter && !need && !threat)
           effort = burst > 1 ? 1 : huntingState === "Stalking" ? 0.35 : 0.3;
+        if (a.species === "fox" && huntingState === "Stalking" && target && "genes" in target &&
+            target.species === "mouse" && distance >= 4) effort = 0.75;
         const wolfRoaming = a.species === "wolf" && huntingState === "Searching for prey" && !threat;
         if (wolfRoaming) effort = 0.82;
+        if (a.species === "fox" && huntingState === "Searching for prey" && a.energy < 55 && !need && !threat) effort = 0.68;
         if (strike && !need && !threat && target) a.angle = Math.atan2(target.z - a.z, target.x - a.x);
         if (threat || (strike && !need)) effort = 1;
         const insectHunt = (a.species === "frog" || (a.species === "bird" && a.birdDiet === "insectivore")) &&
@@ -3328,21 +3431,21 @@ export class World {
               : aquatic(a.species)
                 ? 0.5
                 : 1) *
-          (0.025 *
+          ((wolfRoaming || huntingState === "Pursuing prey" ? 0.055 : 0.09) * speed * speed * g.size +
+          maintenanceRate(a.species) * (0.025 *
             (g.insulation * g.insulation + g.waterproofing * g.waterproofing) +
             0.015 * g.endurance * g.endurance +
             0.02 * g.longevity * g.longevity +
             0.015 / g.maturation +
             0.025 * (g.droughtTolerance + g.immunity + g.swimming) +
             0.075 * g.size * g.length +
-            (wolfRoaming || huntingState === "Pursuing prey" ? 0.055 : 0.09) * speed * speed * g.size +
             0.02 * g.cadence * g.cadence +
             (a.species === "snake" ? 0 : 0.025 * g.limbs) +
             0.005 * g.neurons +
             0.001 * g.neurons * 8 +
             0.004 * g.sense +
             eyesightCost(g.eyesight) +
-            0.01 * g.digging * g.digging);
+            0.01 * g.digging * g.digging));
         a.energy -=
           dt *
           (a.altitude > 0.6 && needState !== "Sleeping" ? 0.08 * g.size : 0);
@@ -3502,6 +3605,12 @@ export class World {
                 : huntingState || "Stalking"
               : huntingState || "Hunting";
           }
+        }
+        const previousAction = a.recentActions?.at(-1);
+        if (!previousAction || (a.state !== previousAction.state && a.age - previousAction.age >= 2)) {
+          const actions = a.recentActions ??= [];
+          if (actions.length >= 4) actions.shift();
+          actions.push({ state: a.state, age: a.age, energy: a.energy, target: a.sensedTarget, threat: a.sensedThreat });
         }
         a.energy = Math.min(a.energy, ANIMAL_ENERGY_CAPACITY);
         if (

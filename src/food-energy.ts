@@ -17,6 +17,22 @@ export type FoodTotals = Partial<Record<Species, Partial<Record<Food, number>>>>
 export type TreeBrowseDamage = Partial<Record<Species, number>>;
 export const ANIMAL_ENERGY_CAPACITY = 140;
 
+// Fraction of ordinary maintenance paid between meals. Locomotion is charged separately.
+export function maintenanceRate(species: Species) {
+  if (species === "snake") return 0.12;
+  if (species === "spider" || species === "scorpion") return 0.25;
+  return 1;
+}
+
+export function eggYield(embryo: Animal, eater: Animal) {
+  // Compare edible volume to the eater. A frog egg is much smaller than a bird egg
+  // even though the adults can have comparable body lengths in this world.
+  const shellSize = embryo.species === "frog" || embryo.species === "fish" || isInsect(embryo.species)
+    || embryo.species === "spider" || embryo.species === "crab" ? 0.16 : 0.55;
+  const volume = (SPECIES[embryo.species].size * embryo.genes.size * shellSize / grownBodySize(eater)) ** 3;
+  return ANIMAL_ENERGY_CAPACITY * volume / (0.45 + volume);
+}
+
 export function energyPercent(energy: number, capacity = ANIMAL_ENERGY_CAPACITY) {
   return capacity > 0 ? Math.round(clamp(energy / capacity, 0, 1) * 100) : 0;
 }
@@ -34,6 +50,10 @@ export function mealYield(prey: Animal, predator?: Animal) {
     const relativeVolume = (length / grownBodySize(predator)) ** 3;
     return ANIMAL_ENERGY_CAPACITY * relativeVolume / (0.35 + relativeVolume);
   }
+  if (predator?.species === "snake" && prey.species === "mouse") {
+    const volume = (length / grownBodySize(predator)) ** 3;
+    return ANIMAL_ENERGY_CAPACITY * volume / (0.2 + volume);
+  }
   const volume = length ** 3;
   return ANIMAL_ENERGY_CAPACITY * volume / (0.75 + volume);
 }
@@ -41,6 +61,15 @@ export function mealYield(prey: Animal, predator?: Animal) {
 export function ingest(totals: FoodTotals, animal: Animal, source: Food, energy: number) {
   const gained = Math.min(Math.max(0, ANIMAL_ENERGY_CAPACITY - animal.energy), Math.max(0, energy));
   if (!gained) return;
+  const meals = animal.recentMeals ??= [];
+  const recent = meals.at(-1);
+  if (recent && recent.food === source && animal.age - recent.age <= 1) {
+    recent.age = animal.age;
+    recent.energy += gained;
+  } else {
+    if (meals.length >= 4) meals.shift();
+    meals.push({ food: source, age: animal.age, energy: gained });
+  }
   animal.energy += gained;
   const diet = totals[animal.species] ??= {};
   diet[source] = (diet[source] ?? 0) + gained;

@@ -44,7 +44,7 @@ export const youngAdultSpider = (a: Animal) =>
 function broodInstallment(a: Animal) {
   const { species } = a;
   if (isFlyingInsect(species) || species === "ant" || species === "fish") return 7;
-  return youngAdultSpider(a) ? 8 : 16;
+  return youngAdultSpider(a) || species === "frog" ? 8 : 16;
 }
 
 // Courtship reserves include the energy paid at mating and delivery.
@@ -57,7 +57,9 @@ export const courtshipEnergy = (a: Animal) =>
       : (reproductiveSex(a) === "female" ? 60 : 42))
     : a.species === "scorpion" ? (reproductiveSex(a) === "female" ? 60 : 42)
     : a.species === "fish" ? (reproductiveSex(a) === "female" ? 60 : 48)
-    : a.species === "frog" ? (reproductiveSex(a) === "female" ? 68 : 54)
+    : a.species === "snake" ? (reproductiveSex(a) === "female" ? 58 : 40)
+    : a.species === "frog" ? (reproductiveSex(a) === "female" ? 48 : 30)
+    : a.species === "crocodile" ? (reproductiveSex(a) === "female" ? 58 : 40)
     : a.species === "crab" ? (reproductiveSex(a) === "female" ? 56 : 44)
     : 76;
 
@@ -343,7 +345,7 @@ export function stepReproduction(
     (closest.reproductive ??= {}).target = a.id;
     if (distance(a, closest) > 2) {
       if (isInsect(a.species) || a.species === "scorpion" || a.species === "spider" ||
-          a.species === "fish" || a.species === "frog" || a.species === "crab" || a.species === "cat" || a.species === "fox")
+          a.species === "snake" || a.species === "fish" || a.species === "frog" || a.species === "crocodile" || a.species === "crab" || a.species === "cat" || a.species === "fox")
         (a.reproductive ??= {}).target = closest.id;
       continue;
     }

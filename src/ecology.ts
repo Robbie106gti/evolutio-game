@@ -258,6 +258,7 @@ const mammalSenses = {
 } as const;
 
 function huntingSenses(a: Animal) {
+  if (a.species === "snake") return { sight: 1.35, scent: 1.35 };
   if (a.species === "cat" || a.species === "fox" || a.species === "wolf") return mammalSenses[a.species];
 }
 
@@ -282,7 +283,9 @@ export function detectionRange(
     observer.genes.sense * (sheltered ? 0.18 : 1) : 0;
   if (concealedAmbush(prey, terrain)) return Math.max(scent, Math.min(0.9, 0.45 * observer.genes.eyesight));
   const concealment = camouflage(prey, terrain);
-  const motion = [
+  const stalkingMouse = observer.species === "mouse" && (prey.species === "cat" || prey.species === "fox") &&
+    (prey.state === "Stalking" || prey.state === "Listening for mouse") && observer.sensedThreat !== prey.id;
+  const motion = stalkingMouse ? 0.8 - 0.35 * terrain.cover : [
     "Resting",
     "Sleeping",
     "Sheltering",

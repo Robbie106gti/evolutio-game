@@ -4,6 +4,8 @@ import {
   mousePortrait,
   lineageLooks,
 } from "./lineage-identity.ts";
+import { investigation } from "./investigation.ts";
+import type { Species } from "./model.ts";
 import type { World } from "./sim.ts";
 import { SPECIES } from "./species.ts";
 import {
@@ -14,7 +16,8 @@ import {
 } from "./evolution-history.ts";
 import type { MouseNiche } from "./mouse-lineages.ts";
 export interface EvolutionView {
-  tab: "overview" | "branches" | "family";
+  tab: "overview" | "branches" | "family" | "investigate";
+  species?: Species;
   branch: number;
   animal: number;
   trait: number;
@@ -125,6 +128,8 @@ export function evolutionJournal(w: World, state: EvolutionView) {
             .join("")}`
         : ""
     }${branch && archive.family.some((a) => a.id === branch.id) ? `<button data-evo-family="${branch.id}">View the founder’s family →</button>` : ""}</section></div>`;
+  } else if (state.tab === "investigate") {
+    content = investigation(w, state.animal, state.species);
   } else {
     const records = new Map(archive.family.map((a) => [a.id, a]));
     const a = records.get(state.animal),
@@ -178,6 +183,7 @@ export function evolutionJournal(w: World, state: EvolutionView) {
       ["overview", "Overview"],
       ["branches", "Lineage tree"],
       ["family", "Family tree"],
+      ["investigate", "Investigate survival"],
     ] as const
   )
     .map(
@@ -186,7 +192,7 @@ export function evolutionJournal(w: World, state: EvolutionView) {
     )
     .join(
       "",
-    )}<button data-evo-refresh>Refresh snapshot</button></nav><p class="evo-coverage">Journal recording began on day ${day(archive.since)}. ${archive.since > 0 ? "Earlier ancestry is limited to records retained in this save." : "Founder history is recorded from the start."} ${archive.trimmed ? "Some older records have been compacted; gaps are marked." : ""} Counts describe this snapshot; the island continues running.</p>${content}`;
+    )}</nav><p class="evo-coverage">Journal recording began on day ${day(archive.since)}. ${archive.since > 0 ? "Earlier ancestry is limited to records retained in this save." : "Founder history is recorded from the start."} ${archive.trimmed ? "Some older records have been compacted; gaps are marked." : ""} Island paused while the journal is open.</p>${content}`;
 }
 function traitChart(
   archive: EvolutionArchive,

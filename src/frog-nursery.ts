@@ -24,7 +24,7 @@ export function frogShoreFood(
     const x = frog.x + dx, z = frog.z + dz;
     if (x * x + z * z >= WORLD_RADIUS * WORLD_RADIUS) continue;
     const worms = availableWorms(land[landIndex(x, z)]);
-    if (worms <= 0.002) continue;
+    if (worms <= 0.04) continue;
     const score = worms / (1 + distance);
     if (score <= bestScore || depthAt(x, z) >= FROG_WORM_DEPTH) continue;
     best = { x, z };
