@@ -41,12 +41,29 @@ export function readBrowserSlot(id: string) {
   return readStoredValue(slotKey(id));
 }
 
+async function packBrowserSave(session: Session): Promise<string> {
+  // Capture the displayed tick before yielding. Compressing a large island can
+  // take hundreds of milliseconds, so run compression away from animation.
+  const json = encodeSave(session);
+  if (typeof Worker === "undefined") return packSave(json);
+  const worker = new Worker(new URL("./save-worker.ts", import.meta.url), { type: "module" });
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      worker.onmessage = event => resolve(event.data);
+      worker.onerror = worker.onmessageerror = () => reject(new Error("Could not compress island save"));
+      worker.postMessage(json);
+    });
+  } finally {
+    worker.terminate();
+  }
+}
+
 export async function saveBrowserSlot(
   session: Session,
   expected: string | null,
 ) {
   const key = slotKey(session.world.level.id),
-    raw = packSave(encodeSave(session));
+    raw = await packBrowserSave(session);
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction("slots", "readwrite"),
       store = tx.objectStore("slots");

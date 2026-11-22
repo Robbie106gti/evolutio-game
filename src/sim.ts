@@ -192,6 +192,27 @@ function workerShare(ant: Animal, harvest: number) {
   return Math.min(Math.max(0, 65 - ant.energy), harvest * (ant.energy < 18 ? 0.8 : 0.35));
 }
 
+export function steerHeading(current: number, desired: number, limit: number) {
+  const delta = desired - current;
+  if (Math.abs(delta) <= limit) return desired;
+  const shortest = Math.atan2(Math.sin(delta), Math.cos(delta));
+  return current + Math.max(-limit, Math.min(limit, shortest));
+}
+
+function bankHeading(a: Animal, heading: number, limit: number,
+  depth: (x: number, z: number) => number, fish: boolean) {
+  const preferred = a.id % 2 ? 1 : -1;
+  for (const arc of [Math.PI / 4, Math.PI / 2, 3 * Math.PI / 4, Math.PI]) {
+    for (const side of [preferred, -preferred]) {
+      const aim = heading + side * arc;
+      const x = a.x + 0.65 * Math.cos(aim), z = a.z + 0.65 * Math.sin(aim);
+      if (fish ? isFishWater(x, z, depth) : depth(x, z) <= 0.25)
+        return steerHeading(heading, aim, limit);
+    }
+  }
+  return heading;
+}
+
 export class World {
   readonly #level: Readonly<LevelDefinition>;
   get level() {
@@ -3209,6 +3230,7 @@ export class World {
             needState = "Investigating frog";
           }
         }
+        const previousHeading = a.angle;
         const desired = need
           ? Math.atan2(need.z - a.z, need.x - a.x)
           : threat
@@ -3389,11 +3411,15 @@ export class World {
             0,
             100,
           );
-        a.distance += speed * dt;
+
         if (a.species === "fish" && speed > 0 && depthAt(a.x, a.z) > 0.1)
           a.angle = turnFromBank(a, a.angle, depthAt, a.id);
-        const nx = a.x + Math.cos(a.angle) * speed * dt,
-          nz = a.z + Math.sin(a.angle) * speed * dt;
+        const maxTurn = Math.min(Math.PI / 2, dt * Math.PI * (strike ? 5 : 1.2));
+        const driftAngle = a.angle;
+        a.angle = speed > 0 ? steerHeading(previousHeading, a.angle, maxTurn) : previousHeading;
+        const travelAngle = ballooning ? driftAngle : a.angle;
+        const nx = a.x + Math.cos(travelAngle) * speed * dt,
+          nz = a.z + Math.sin(travelAngle) * speed * dt;
         if (
           !aquatic(a.species) &&
           !SPECIES[a.species].capabilities.flies &&
@@ -3407,13 +3433,13 @@ export class World {
           ) &&
           depthAt(nx, nz) > 0.25
         ) {
-          a.angle += Math.PI / 2;
+          if (speed > 0) a.angle = bankHeading(a, previousHeading, maxTurn, depthAt, false);
         } else if (
           a.species === "fish" &&
           isFishWater(a.x, a.z, depthAt) &&
           !isFishWater(nx, nz, depthAt)
         ) {
-          a.angle += Math.PI / 2;
+          if (speed > 0) a.angle = bankHeading(a, previousHeading, maxTurn, depthAt, true);
         } else {
           if (a.species === "bug" && speed > 0) recordBugStep(a, this.time);
           a.x = nx;
@@ -3424,8 +3450,9 @@ export class World {
         if (radius > WORLD_RADIUS) {
           a.x *= WORLD_RADIUS / radius;
           a.z *= WORLD_RADIUS / radius;
-          if (speed > 0) a.angle += Math.PI * 0.65;
+          if (speed > 0) a.angle = steerHeading(previousHeading, Math.atan2(-a.z, -a.x), maxTurn);
         }
+        a.distance += Math.hypot(a.x - previousX, a.z - previousZ);
         a.visiblyMoving = Math.abs(a.x - previousX) + Math.abs(a.z - previousZ) > 0.04 * dt;
         a.energy -=
           dt *

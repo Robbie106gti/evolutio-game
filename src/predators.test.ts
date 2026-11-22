@@ -1,12 +1,17 @@
 import { recordApproach, recordBugStep } from "./bug-routes.ts";
 import { canHunt, canHuntAt, maturityAge as turtleMaturity } from "./biology.ts";
 import { habitat, waterDepth } from "./ecology.ts";
-import { World, type Species, burstProfile, laysEggs } from "./sim.ts";
+import { World, type Species, steerHeading, burstProfile, laysEggs } from "./sim.ts";
 import { landAt, landIndex } from "./terrain.ts";
 import { encodeSave, decodeSave } from "./save.ts";
 function assert(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
 }
+const turnLimit = Math.PI * 0.12;
+assert(Math.abs(steerHeading(0, Math.PI, turnLimit) - turnLimit) < 1e-8,
+  "A reversal takes multiple walking ticks");
+assert(Math.abs(steerHeading(Math.PI - 0.02, -Math.PI + 0.02, turnLimit) - (Math.PI + 0.02)) < 1e-8,
+  "Steering crosses the angle wrap along the short arc");
 function setup(species: Species = "cat") {
   const world = new World(52);
   world.animals = [];
@@ -33,6 +38,7 @@ for (const species of ["cat", "fox", "wolf"] as const) {
   const { world, predator } = setup(species);
   predator.energy = 110;
   predator.stamina = 40;
+  const heading = predator.angle;
   const x = predator.x,
     z = predator.z;
   for (let i = 0; i < 20; i++) world.step(0.1);
@@ -40,6 +46,7 @@ for (const species of ["cat", "fox", "wolf"] as const) {
     predator.x === x && predator.z === z && predator.stamina > 40,
     "Fed predators rest and recover stamina",
   );
+  assert(predator.angle === heading, "Resting predators keep their heading");
   assert(
     predator.energy < 110 && predator.energy > 108,
     "Resting has a small nonzero energy cost",
