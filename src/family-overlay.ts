@@ -1,3 +1,4 @@
+import type { AnimalMotion } from "./animal-motion.ts";
 import { terrainHeight } from "./terrain";
 import * as THREE from "three";
 import { selectedFamily } from "./family";
@@ -21,7 +22,7 @@ export class FamilyOverlay {
     this.rings.count = 0;
     scene.add(this.rings);
   }
-  update(world: World, id: number) {
+  update(world: World, id: number, position: AnimalMotion["position"] = a => a) {
     const family = selectedFamily(world, id);
     this.rings.count = 0;
     const members = [
@@ -33,10 +34,11 @@ export class FamilyOverlay {
     ];
     for (const { animal, color } of members) {
       if (this.rings.count === this.rings.instanceMatrix.count) break;
+      const pos = position(animal);
       this.dummy.position.set(
-        animal.x,
-        terrainHeight(animal.x, animal.z, world.weather.land) + 0.04,
-        animal.z,
+        pos.x,
+        terrainHeight(pos.x, pos.z, world.weather.land) + 0.04,
+        pos.z,
       );
       this.dummy.rotation.set(-Math.PI / 2, 0, 0);
       this.dummy.scale.setScalar(

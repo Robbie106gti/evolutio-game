@@ -1,3 +1,4 @@
+import type { AnimalMotion } from "./animal-motion.ts";
 import * as THREE from "three";
 import type { Animal } from "./model.ts";
 import type { World } from "./sim.ts";
@@ -38,16 +39,17 @@ export class BreedingView {
   setAnimals(animals: Animal[]) {
     this.#animals = animals;
   }
-  draw(world: World) {
+  draw(world: World, position: AnimalMotion["position"] = a => a) {
     const rings = this.#rings;
     rings.count = 0;
     for (const a of this.#animals) {
       const kind = activity(a);
       if (!kind || a.energy <= 0) continue;
+      const pos = position(a);
       this.#pose.position.set(
-        a.x,
-        terrainHeight(a.x, a.z, world.weather.land) + a.altitude + 0.09,
-        a.z,
+        pos.x,
+        terrainHeight(pos.x, pos.z, world.weather.land) + pos.altitude + 0.09,
+        pos.z,
       );
       this.#pose.scale.setScalar(0.8 + a.genes.size);
       this.#pose.updateMatrix();

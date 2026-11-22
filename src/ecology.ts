@@ -182,8 +182,10 @@ export function habitat(
     name = biome === "Desert" ? "Desert" : "Bare shore";
   }
   for (const p of plants) {
-    const d = Math.hypot(p.x - a.x, p.z - a.z);
     const radius = p.kind === "tree" ? 2.8 : p.kind === "bush" ? 1.7 : 0.8;
+    const dx = p.x - a.x, dz = p.z - a.z;
+    if (Math.abs(dx) >= radius || Math.abs(dz) >= radius) continue;
+    const d = Math.hypot(dx, dz);
     const strength =
       (p.kind === "tree" ? 0.9 : p.kind === "bush" ? 0.65 : 0.18) *
       Math.max(0, 1 - d / radius);

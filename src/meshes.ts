@@ -142,6 +142,15 @@ function plantGeometry(kind: PlantKind, variety = 0) {
   ]);
 }
 export class OrganismMeshes {
+  private readonly detailedRound = ball();
+  private readonly overviewRound = new THREE.IcosahedronGeometry(1, 0);
+
+  setOverview(overview: boolean) {
+    const geometry = overview ? this.overviewRound : this.detailedRound;
+    this.animal.round.geometry = geometry;
+    this.eyes.geometry = geometry;
+  }
+
   private shootColor = new THREE.Color("#a9eb50");
   private windTime = { value: 0 };
   animal: Record<string, THREE.InstancedMesh>;
@@ -186,7 +195,7 @@ export class OrganismMeshes {
       return m;
     };
     this.animal = {
-      round: mesh(ball(), "#ffffff", 14000),
+      round: mesh(this.detailedRound, "#ffffff", 14000),
       angular: mesh(cone(), "#ffffff", 4000),
       limb: mesh(box(), "#ffffff", 10000),
     };
@@ -334,7 +343,7 @@ export class OrganismMeshes {
       PLANT_INSTANCE_CAPACITY,
     );
     this.carcassMesh = mesh(ball(), "#856b57", 560);
-    this.eyes = mesh(ball(), "#273a32", 1120);
+    this.eyes = mesh(this.detailedRound, "#273a32", 1120);
     this.nests = mesh(
       new THREE.TorusGeometry(0.38, 0.1, 5, 12),
       "#8a6544",

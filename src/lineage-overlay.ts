@@ -1,3 +1,4 @@
+import type { AnimalMotion } from "./animal-motion.ts";
 import * as THREE from "three";
 import type { World } from "./sim.ts";
 import { terrainHeight } from "./terrain.ts";
@@ -32,7 +33,7 @@ export class LineageOverlay {
     this.scene.add(mesh);
     return mesh;
   }
-  update(w: World, enabled: boolean, selected: number) {
+  update(w: World, enabled: boolean, selected: number, position: AnimalMotion["position"] = a => a) {
     this.mesh.visible = enabled;
     if (!enabled) return;
     if (w.animals.length > this.mesh.instanceMatrix.count) {
@@ -55,10 +56,11 @@ export class LineageOverlay {
         color = new THREE.Color(lineageIdentity(lineage.id).color);
         this.colors.set(lineage.id, color);
       }
+      const pos = position(a);
       this.dummy.position.set(
-        a.x,
-        terrainHeight(a.x, a.z, w.weather.land) + a.altitude + 0.06,
-        a.z,
+        pos.x,
+        terrainHeight(pos.x, pos.z, w.weather.land) + pos.altitude + 0.06,
+        pos.z,
       );
       this.dummy.scale.setScalar(Math.max(0.45, a.genes.size * 0.8));
       this.dummy.updateMatrix();

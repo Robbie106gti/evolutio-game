@@ -67,6 +67,7 @@ import {
   LAND_STEP,
   LAND_SIDE,
   plantProductivity,
+  landFieldAt,
   riverDrinkPoint,
   SpatialGrid,
   ROCKS,
@@ -1488,6 +1489,17 @@ export class World {
       return false;
     });
     measured("simulation: plants", plantsStart);
+    // Plants grow before animals eat. During this pass candidates can be depleted,
+    // so keep checking each bite against the live plant even after indexing it.
+    const browseGrids = new Map<Species, SpatialGrid<Plant>>();
+    const browseGrid = (species: Species) => {
+      let grid = browseGrids.get(species);
+      if (!grid) {
+        grid = new SpatialGrid(Array.from(plantById.values()).filter(p => worthBrowsing(p, 0, species)));
+        browseGrids.set(species, grid);
+      }
+      return grid;
+    };
     const plantVisitors = new Map<number, number>();
     for (const a of this.animals)
       if (a.energy > 0 && plantById.has(a.sensedTarget))
@@ -1618,7 +1630,7 @@ export class World {
           ((SPECIES[a.species].plants &&
             eatsPlants(a) &&
             a.species !== "bird" &&
-            plantGrid.findNear(
+            browseGrid(a.species).findNear(
               a.x,
               a.z,
               2,
@@ -1643,8 +1655,8 @@ export class World {
           2,
           (b) =>
             b.energy > 0 &&
+            (b.x - a.x) ** 2 + (b.z - a.z) ** 2 < 4 &&
             canReachPrey(b, a) && (!isInsect(a.species) || visiblyMoving(b)) &&
-            Math.hypot(b.x - a.x, b.z - a.z) < 2 &&
             (a.species !== "mouse" || (b.species !== "fox" && b.species !== "cat") || (b.state !== "Stalking" && b.state !== "Listening for mouse") ||
               Math.hypot(b.x - a.x, b.z - a.z) < detectionRange(a, b, terrain.get(b.id) ?? coverAt(b), conditions.light, inDen(b))) &&
             (b.state !== "Waiting in ambush" || !concealedAmbush(b, terrain.get(b.id) ?? coverAt(b)) ||
@@ -1729,7 +1741,7 @@ export class World {
               eatsPlants(a) &&
               a.species !== "bird"
             )
-              for (const p of plantGrid.near(a.x, a.z, foodRange))
+              for (const p of (worker ? plantGrid : browseGrid(a.species)).near(a.x, a.z, foodRange))
                 if (worker ? (!trail || trail.source === p.id) && antCropAvailable(p) : worthBrowsing(p, a.energy, a.species)) considerTarget(p);
             if (huntsAnimals(a))
               for (const b of animalGrid.near(a.x, a.z, foodRange))
@@ -2429,7 +2441,7 @@ export class World {
             if (Math.hypot(x, z) > WORLD_RADIUS - 1) continue;
             const candidate =
               Math.abs(
-                landAt(this.weather.land, x, z).moisture - preferredMoisture,
+                landFieldAt(this.weather.land, x, z, "moisture") - preferredMoisture,
               ) +
               depthAt(x, z) * 3;
             if (candidate < score - 0.03) {

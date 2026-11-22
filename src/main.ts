@@ -1,3 +1,5 @@
+import { AnimalMotion } from "./animal-motion.ts";
+import { applyLiveUpdate, type LiveUpdate } from "./live-snapshot.ts";
 import { energyPercent } from "./food-energy.ts";
 import { RECOVERY } from "./plant-recovery.ts";
 import { waterDepth as gaitWaterDepth } from "./ecology.ts";
@@ -184,6 +186,7 @@ for (let i = 0; i < 30; i++) {
 const updateBiomes = addBiomes(scene);
 const environmentView = new EnvironmentView(scene, world);
 const skyView = new SkyView($("world"));
+const motion = new AnimalMotion();
 const organisms = new OrganismMeshes(scene);
 const familyOverlay = new FamilyOverlay(scene);
 const breedingView = new BreedingView(scene);
@@ -225,6 +228,12 @@ let meshWorld: World | undefined,
   meshSelection = -1,
   meshPlants = -1,
   meshAnimals = -1;
+let renderDirty = true;
+let lastShadowTime = -Infinity;
+let drawnLineages = false;
+let drawnHome: string | null = null;
+controls.addEventListener("change", () => { renderDirty = true; });
+
 function draw(dt: number) {
   if (advanceWorker) return;
   if (panKeys.size) {
@@ -276,7 +285,12 @@ function draw(dt: number) {
       );
     updateBiomes(world);
     measured("environment meshes + terrain", environmentStart);
-    renderer.shadowMap.needsUpdate = true;
+    const now = performance.now();
+    if (meshWorld !== world || meshTime < 0 || now - lastShadowTime >= 450) {
+      renderer.shadowMap.needsUpdate = true;
+      lastShadowTime = now;
+    }
+    renderDirty = true;
     meshSelection = selected;
     meshPlants = world.plants.length;
     meshAnimals = world.animals.length;
@@ -292,10 +306,24 @@ function draw(dt: number) {
       world.carcasses,
       (x, z) => gaitWaterDepth(world.ponds, x, z, world.weather.land),
     );
+    for (const mesh of [...Object.values(organisms.animal), organisms.eyes])
+      motion.bind(mesh, organisms.ids.get(mesh)!);
     measured("organism meshes", organismStart);
     meshWorld = world;
     meshTime = world.time;
   }
+  if (motion.draw(performance.now())) renderDirty = true;
+  // Damping and pointer events can move the camera between simulation ticks.
+  const followTarget = followEnabled && selected > 0 ? world.animals.find(a => a.id === selected) : undefined;
+  if (followTarget) {
+    const shift = followShift(controls.target, motion.position(followTarget), dt);
+    controls.target.add(new THREE.Vector3(shift.x, shift.y, shift.z));
+    camera.position.add(new THREE.Vector3(shift.x, shift.y, shift.z));
+  }
+  controls.update();
+  if (!renderDirty && drawnLineages === showLineages && drawnHome === selectedHome) return;
+  drawnLineages = showLineages;
+  drawnHome = selectedHome;
   const item =
     (selectedHome
       ? homeSites(world).find((h) => h.key === selectedHome)
@@ -311,35 +339,32 @@ function draw(dt: number) {
       : undefined);
   selection.visible = !!item;
   if (item) {
+    const pos = "species" in item && "altitude" in item ? motion.position(item) : item;
     selection.position.set(
-      item.x,
-      terrainHeight(item.x, item.z, world.weather.land) +
-        ("altitude" in item ? item.altitude : 0) +
+      pos.x,
+      terrainHeight(pos.x, pos.z, world.weather.land) +
+        ("altitude" in pos && typeof pos.altitude === "number" ? pos.altitude : 0) +
         0.04,
-      item.z,
+      pos.z,
     );
     selection.scale.setScalar(
       "genes" in item ? item.genes.size : selected < 0 ? 2.5 : 1,
     );
   }
-  lineageOverlay.update(world, showLineages, selected);
-  const family = familyOverlay.update(world, selected);
-  breedingView.draw(world);
-  if (followEnabled && family.living) {
-    const shift = followShift(controls.target, family.living, dt);
-    controls.target.add(new THREE.Vector3(shift.x, shift.y, shift.z));
-    camera.position.add(new THREE.Vector3(shift.x, shift.y, shift.z));
-  }
-  controls.update();
+  lineageOverlay.update(world, showLineages, selected, motion.position);
+  const family = familyOverlay.update(world, selected, motion.position);
+  breedingView.draw(world, motion.position);
+  renderDirty = false;
   const label = $("follow-label");
   label.hidden = !family.living;
   if (family.living) {
+    const pos = motion.position(family.living);
     const point = new THREE.Vector3(
-      family.living.x,
-      terrainHeight(family.living.x, family.living.z, world.weather.land) +
+      pos.x,
+      terrainHeight(pos.x, pos.z, world.weather.land) +
         1.35 +
-        family.living.altitude,
-      family.living.z,
+        pos.altitude,
+      pos.z,
     ).project(camera);
     const bounds = renderer.domElement.getBoundingClientRect();
     label.hidden =
@@ -352,6 +377,8 @@ function draw(dt: number) {
     label.textContent = `#${family.living.id} ${family.living.mouseLineage ? lineageIdentity(family.living.mouseLineage.id).name : SPECIES[family.living.species].label} · G${family.living.generation} · ${family.living.state}`;
   }
   const renderStart = profiling ? performance.now() : 0;
+  const pixelsPerUnit = renderer.domElement.clientHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.distanceTo(controls.target));
+  organisms.setOverview(pixelsPerUnit < 9);
   renderer.render(scene, camera);
   measured("render submission (not GPU time)", renderStart);
 }
@@ -379,6 +406,7 @@ scene.add(brushPreview);
 let lastBrushMove = 0;
 renderer.domElement.addEventListener("pointermove", (e) => {
   if (activeTool === "inspect") {
+    if (brushPreview.visible) renderDirty = true;
     brushPreview.visible = false;
     return;
   }
@@ -393,6 +421,7 @@ renderer.domElement.addEventListener("pointermove", (e) => {
   const hit = ray.intersectObject(
     scene.children.find((o) => o.userData.isTerrain)!,
   )[0]?.point;
+  renderDirty = true;
   brushPreview.visible = !!hit;
   if (!hit) return;
   const radius = Number(($("brush-radius") as HTMLInputElement).value);
@@ -408,6 +437,7 @@ renderer.domElement.addEventListener("pointermove", (e) => {
   brushGeometry.attributes.position.needsUpdate = true;
 });
 renderer.domElement.addEventListener("pointerleave", () => {
+  if (brushPreview.visible) renderDirty = true;
   brushPreview.visible = false;
 });
 const downPointers = new Set<number>();
@@ -454,6 +484,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
         $("plant-kind") as HTMLSelectElement
       ).value.split(":");
       const plantsBefore = world.plants.length;
+      resetLive();
       const message = applyIslandTool(
         world,
         activeTool,
@@ -946,6 +977,7 @@ $("species-list").addEventListener("click", (e) => {
 });
 $("introduce").onclick = () => {
   if (advanceWorker || islandTransition) return;
+  resetLive();
   const { added, fishNeedWater } = introduceMissingSpecies(world);
   const irregular: Partial<Record<Species, string>> = {
     fish: "fish", fly: "flies", fox: "foxes", mouse: "mice", wolf: "wolves",
@@ -965,6 +997,7 @@ $("introduce").onclick = () => {
 };
 $("enable-breeding").onclick = () => {
   if (advanceWorker || islandTransition) return;
+  resetLive();
   world.naturalReproduction = true;
   updateUI();
   saveIsland();
@@ -1001,6 +1034,7 @@ $("sleepers").onclick = () => {
   }
 };
 $("pause").onclick = () => {
+  resetLive();
   paused = !paused;
   $("pause").textContent = paused ? "▶" : "Ⅱ";
   $("pause").setAttribute(
@@ -1021,6 +1055,7 @@ document.querySelectorAll<HTMLButtonElement>(".rate").forEach(
 function chooseTool(tool: IslandTool) {
   if (!world.level.tools.includes(tool)) return;
   activeTool = tool;
+  if (brushPreview.visible) renderDirty = true;
   brushPreview.visible = false;
   document
     .querySelectorAll<HTMLButtonElement>("[data-tool]")
@@ -1069,6 +1104,7 @@ window.addEventListener("keydown", (e) => {
 chooseTool("inspect");
 async function changeMap(archive?: string) {
   if (advanceWorker || islandTransition || saveBlocked) return;
+  resetLive();
   islandTransition = "import";
   try {
     if (pendingSave) await pendingSave;
@@ -1101,6 +1137,7 @@ function setChallenge(value: boolean) {
     : "Try lean times <span>→</span>";
 }
 $("scarcity").onclick = () => {
+  resetLive();
   setChallenge(!world.scarcity);
   saveIsland();
 };
@@ -1151,14 +1188,75 @@ new ResizeObserver(() => {
   );
   camera.updateProjectionMatrix();
   renderer.setSize(r.width, r.height);
+  renderDirty = true;
 }).observe($("scene"));
 let last = performance.now(),
   acc = 0,
   lastUI = 0,
+
   lastFrame = 0,
   measuredSpeed = 0,
   speedStart = performance.now(),
   simulatedSinceMeasure = 0;
+let liveWorker: Worker | undefined;
+let liveWorld: World | undefined;
+let liveBusy = false;
+let workerFailed = false;
+function resetLive() {
+  motion.reset();
+  meshTime = -1;
+  liveWorker?.terminate();
+  liveWorker = undefined;
+  liveWorld = undefined;
+  liveBusy = false;
+  acc = 0;
+}
+function livePlaying() {
+  return !paused && !document.hidden && !advanceWorker && !islandTransition &&
+    !($("evolution-journal") as HTMLDialogElement).open &&
+    !($("level-select") as HTMLDialogElement).open;
+}
+function requestLiveTicks(ticks: number) {
+  if (liveWorld && liveWorld !== world) resetLive();
+  const fallback = (error: unknown) => {
+    console.error("Live worker unavailable; continuing from the displayed island", error);
+    resetLive();
+    workerFailed = true;
+  };
+  if (!liveWorker && !workerFailed) {
+    try {
+      const worker = new Worker(new URL("./live-worker.ts", import.meta.url), { type: "module" });
+      liveWorker = worker;
+      liveWorld = world;
+      worker.onmessage = ({ data }: MessageEvent<LiveUpdate>) => {
+        if (worker !== liveWorker) return;
+        if (world !== liveWorld || !livePlaying()) { resetLive(); return; }
+        const start = profiling ? performance.now() : 0;
+        for (const mesh of [...Object.values(organisms.animal), organisms.eyes])
+          motion.capture(mesh, organisms.ids.get(mesh) ?? []);
+        motion.begin(world.animals, performance.now(), data.ticks * 100 / rate);
+        applyLiveUpdate(world, data);
+        motion.finish(world.animals);
+        measured("live snapshot on UI", start);
+        simulatedSinceMeasure += data.ticks * 0.1;
+        liveBusy = false;
+      };
+      const onError = (event: Event) => {
+        if (worker === liveWorker) fallback(event);
+      };
+      worker.onerror = onError;
+      worker.onmessageerror = onError;
+      worker.postMessage({ type: "start", state: world, level: world.level });
+    } catch (error) { fallback(error); }
+  }
+  if (workerFailed) {
+    world.step(0.1);
+    simulatedSinceMeasure += 0.1;
+    return;
+  }
+  liveBusy = true;
+  liveWorker!.postMessage({ type: "step", ticks });
+}
 function frame(now: number) {
   requestAnimationFrame(frame);
   if (advanceWorker) {
@@ -1175,21 +1273,13 @@ function frame(now: number) {
   lastFrame = now;
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
-  if (
-    !paused &&
-    !document.hidden &&
-    !($("evolution-journal") as HTMLDialogElement).open &&
-    !($("level-select") as HTMLDialogElement).open
-  ) {
-    acc = Math.min(0.4, acc + dt * rate);
-    const stepStart = performance.now();
-    while (acc >= 0.1) {
-      const simulationStart = profiling ? performance.now() : 0;
-      world.step(0.1);
-      measured("simulation", simulationStart);
-      acc -= 0.1;
-      simulatedSinceMeasure += 0.1;
-      if (performance.now() - stepStart >= 6) break;
+  if (livePlaying()) {
+    acc = Math.min(0.8, acc + dt * rate);
+    const ticks = Math.min(4, Math.floor((acc + 1e-9) / 0.1));
+    const publishTicks = workerFailed || world.animals.length < 250 ? 1 : 3;
+    if (!liveBusy && ticks >= publishTicks) {
+      acc -= 0.1 * (workerFailed ? 1 : ticks);
+      requestLiveTicks(ticks);
     }
   }
   if (now - speedStart >= 1000) {
@@ -1218,6 +1308,7 @@ function frame(now: number) {
       );
     lastUI = now;
   }
+
 }
 let saveBlocked = false;
 let expectedSlotValue: string | null = null;
@@ -1299,7 +1390,7 @@ setChallenge(world.scarcity);
 setInterval(saveIsland, 10_000);
 window.addEventListener("pagehide", saveIsland);
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) saveIsland();
+  if (document.hidden) { resetLive(); saveIsland(); }
 });
 updateUI();
 requestAnimationFrame(frame);
@@ -1311,6 +1402,7 @@ function lessonAction(metric: LevelObjective["metric"]) {
   if (levelProgress.completedObjectives.length > before) saveIsland();
 }
 async function showLevels() {
+  resetLive();
   if (advanceWorker || islandTransition) return;
   if (!saveBlocked) await saveIsland();
   if (advanceWorker || islandTransition) return;
@@ -1372,6 +1464,7 @@ async function recoverSandbox(file?: File) {
     if (!saveBlocked && world.level.id !== "sandbox" && !(await saveIsland()))
       throw new Error("Could not save the current island before switching.");
     if (pendingSave) await pendingSave;
+    resetLive();
     islandTransition = "import";
     const result = await recoverUnreadableIsland(expected, next);
     activateIsland(result.next, result.raw);
@@ -1441,6 +1534,7 @@ function activateIsland(next: Session, saved: string) {
   generationAdvance?.cancel();
   $("advance-generations").textContent = "Run";
   expectedSlotValue = saved;
+  resetLive();
   world = next.world;
   levelProgress = next.level ?? initialProgress(world.level);
   rate = next.rate;
@@ -1521,6 +1615,7 @@ $("restore-jump").onclick = async () => {
       expectedSlotValue,
     );
     expectedSlotValue = restored.raw;
+    resetLive();
     world = restored.session.world;
     levelProgress = restored.session.level ?? initialProgress(world.level);
     selected = restored.session.selected;
@@ -1553,6 +1648,7 @@ $("advance-generations").onclick = async () => {
     return;
   }
   if (islandTransition) return;
+  resetLive();
   islandTransition = "advance";
   try {
     await startAdvance();
@@ -1725,6 +1821,7 @@ const evolutionView: EvolutionView = {
   trait: 0,
 };
 function renderEvolutionJournal() {
+  resetLive();
   recordEvolution(world);
   $("evolution-journal").innerHTML = evolutionJournal(world, evolutionView);
   $("evolution-journal").scrollTop = 0;
@@ -1842,6 +1939,7 @@ $("add-animals").onclick = () => {
   if (advanceWorker) return;
   try {
     const species = ($("animal-kind") as HTMLSelectElement).value as Species;
+    resetLive();
     const count = introduceAnimals(
       world,
       species,
@@ -1889,6 +1987,7 @@ backupFile.onchange = async () => {
   backupFile.value = "";
   if (!file || advanceWorker || islandTransition) return;
 
+  resetLive();
   islandTransition = "import";
   importButton.setAttribute("aria-disabled", "true");
   importStatus.textContent = "Checking island backup…";
