@@ -63,6 +63,7 @@ import {
   initialLandscape,
   landAt,
   waterDistance,
+  segmentDistance,
   landIndex,
   LAND_STEP,
   LAND_SIDE,
@@ -3285,11 +3286,15 @@ export class World {
         }
         // The entrance shields a worker within one unit, but a queen must
         // reach the brood chamber. On alarm, use a dry hill as the refuge
-        // if close or if the journey takes her away from the predator.
+        // when the route is short, leads away from the predator, or passes
+        // well clear of it on ground an ant can cross.
         const refuge = queen && hill && depthAt(hill.x, hill.z) <= 0.1 ? hill : undefined;
         const retreatToHill = refuge && threat && (
           Math.hypot(a.x - refuge.x, a.z - refuge.z) <= 3 ||
-          (refuge.x - a.x) * (a.x - threat.x) + (refuge.z - a.z) * (a.z - threat.z) >= 0
+          (safeDenRoute(a, refuge, depthAt) && (
+            (refuge.x - a.x) * (a.x - threat.x) + (refuge.z - a.z) * (a.z - threat.z) >= 0 ||
+            segmentDistance(threat.x, threat.z, a, refuge) > 2
+          ))
         );
         if (hill?.pantry && (!threat || retreatToHill) && (!queen || refuge) && !thirsty && !deep) {
           const pantry = hill.pantry;

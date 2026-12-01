@@ -228,3 +228,10 @@ Object.assign(returningQueen, { sensedThreat: nearbyFrog.id, nextSenseAt: 1000,
 for (let i = 0; i < 100 && !returningQueenWorld.eggsLaid; i++) returningQueenWorld.step(0.1);
 if (!returningQueenWorld.eggsLaidBySpecies.ant || returningQueen.antLoad || Math.hypot(returningQueen.x - returningHill.x, returningQueen.z - returningHill.z) > 0.85)
   throw Error("An offset mature queen should return inside the laying radius and lay");
+
+Object.assign(returningQueen, { x: -25.5, z: 25, angle: Math.PI, sensedThreat: nearbyFrog.id });
+Object.assign(nearbyFrog, { x: -29, z: 29 });
+returningHill.antDanger = { x: -27, z: 26, until: 100, predator: nearbyFrog.id };
+returningQueenWorld.step(0.1);
+if (returningQueen.state !== "Returning home" || returningQueen.x >= -25.5)
+  throw Error("A distant alarm off a dry return path should send the queen home");
