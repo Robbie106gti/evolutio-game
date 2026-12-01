@@ -123,3 +123,11 @@ const used = new Set(newcomers.map(a => a.home));
 if (used.size < 3 || used.has(unsafeHill.id) || used.has(0) ||
     introductions.dens.some(d => used.has(d.id) && Math.hypot(d.x-scorpion.x, d.z-scorpion.z) < 6))
   throw Error("New ants should form several groups away from a scorpion at an existing hill");
+
+Object.assign(queen, { energy: 28, cooldown: 0 });
+Object.assign(nest.pantry!, { carrion: 2, "dead plants": 0, crop: 0 });
+const beforeHungryBrood = brood.eggsLaid;
+brood.time = Math.floor(brood.time) + 0.95;
+brood.step(0.1);
+if (brood.eggsLaid !== beforeHungryBrood || nest.pantry!.carrion <= 0)
+  throw Error("A hungry queen keeps the last delivery available to feed the colony");

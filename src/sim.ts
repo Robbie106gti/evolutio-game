@@ -526,8 +526,18 @@ export class World {
         antHill = this.dens.find(d => d.pantry && (occupants.get(d.id) ?? 0) < 24 &&
           this.suitableAntSite(d.x, d.z) && waterDepth(this.ponds, d.x, d.z, this.weather.land) < 0.05);
         if (!antHill) {
-          for (let tries = 0; tries < 30 && !this.canFoundAntHill(p.x, p.z); tries++)
+          // Prefer a site workers can forage from. On barren maps the player
+          // can still introduce a colony and supply food later.
+          const depthAt = createWaterQuery(this.ponds, this.weather.land);
+          let fallback: { x: number; z: number } | undefined;
+          for (let tries = 0; tries < 30; tries++) {
+            if (this.canFoundAntHill(p.x, p.z)) {
+              fallback ??= { ...p };
+              if (this.antForageNear(p.x, p.z, depthAt)) { fallback = undefined; break; }
+            }
             Object.assign(p, this.point());
+          }
+          if (fallback) Object.assign(p, fallback);
         }
       }
     }
@@ -1000,7 +1010,12 @@ export class World {
           queen.energy < 16 || Math.hypot(queen.x-hill.x, queen.z-hill.z) > 0.85 ||
           waterDepth(this.ponds, hill.x, hill.z, this.weather.land) > 0.1) continue;
       const pantry = hill.pantry;
-      const funded = Math.floor((pantry.carrion + pantry["dead plants"] + (pantry.crop ?? 0)) / 0.5);
+      // When the adults are running low, keep food for the queen and workers
+      // that bring the next meal. Well-fed colonies can invest the full pantry.
+      const adultReserve = ants.reduce((sum, ant) => sum +
+        clamp(((ant === queen ? 65 : 45) - ant.energy) * 0.25, 0, 4), 0);
+      const stock = pantry.carrion + pantry["dead plants"] + (pantry.crop ?? 0);
+      const funded = Math.floor((stock - adultReserve) / 0.5);
       if (funded < 2) continue;
       const previous = queen.reproductive?.previousMate;
       const mate = ants.find(a => a.id === previous) ??
@@ -1023,6 +1038,16 @@ export class World {
     return cell.moisture >= 0.24 && changingWeights(this.weather.land, x, z).desert < 0.65 &&
       !this.animals.some(a => (a.species === "scorpion" || a.species === "frog") && a.energy > 0 &&
         (a.x - x) ** 2 + (a.z - z) ** 2 < 36);
+  }
+  private antForageNear(x: number, z: number, depthAt: (x: number, z: number) => number) {
+    const reachable = (p: { x: number; z: number }) => {
+      const dx = p.x - x, dz = p.z - z;
+      return dx * dx + dz * dz <= 25 && depthAt(p.x, p.z) < 0.1 &&
+        depthAt(x + dx * 0.5, z + dz * 0.5) < 0.1;
+    };
+    return this.plants.some(p => reachable(p) && antCropAvailable(p)) ||
+      this.plantRemains.some(r => r.decay < 1 && reachable(r)) ||
+      this.carcasses.some(r => r.decay < 1 && reachable(r));
   }
   private canFoundAntHill(x: number, z: number) {
     return this.suitableAntSite(x, z) && waterDepth(this.ponds, x, z, this.weather.land) < 0.05 &&
@@ -1051,6 +1076,7 @@ export class World {
         const x = hill.x + dx, z = hill.z + dz;
         if (!this.suitableAntSite(x,z) || Math.hypot(x,z) >= WORLD_RADIUS - 1 || hills.some(d => Math.hypot(d.x-x,d.z-z) < 5)) continue;
         if ([0.25, 0.5, 0.75, 1].some(t => depthAt(hill.x + t*dx, hill.z + t*dz) >= 0.05)) continue;
+        if (!this.antForageNear(x, z, depthAt)) continue;
         const daughter: Den = { id: this.nextId++, owner: female.id, x, z, progress: 0,
           pantry: { carrion: 0, "dead plants": 0 } };
         hills.push(daughter);
