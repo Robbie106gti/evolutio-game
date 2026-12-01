@@ -42,11 +42,11 @@ export const APP_SHELL = `
 <details class="journal-section"><summary>Population &amp; survival</summary><canvas id="chart" width="560" height="280" aria-label="Population history by diet and plants" role="img"></canvas><div id="counts" class="chart-key" title="Diets reflect this simulation. Bugs recycle remains as detritivores; mice change diet category with inherited traits."></div><h3>Causes of death</h3><div id="mortality"></div></details>
 <details class="journal-section" id="egg-journal"><summary>Eggs by species</summary>
 <table class="egg-table">
-<caption>Eggs that are developing or waiting right now</caption>
-<thead><tr><th scope="col">Species</th><th scope="col">Laid</th><th scope="col">Developing</th><th scope="col">Waiting</th></tr></thead>
+<caption>Broods developing or waiting right now</caption>
+<thead><tr><th scope="col">Species</th><th scope="col">Laid</th><th scope="col">Developing</th><th scope="col">Waiting</th><th scope="col">Larvae</th></tr></thead>
 <tbody id="egg-rows"></tbody>
 </table>
-<p class="egg-note">Waiting eggs need suitable conditions to resume. The Laid column counts all eggs since tracking began, including losses. Older saves start tracking with this update.</p>
+<p class="egg-note">Larvae are included in the live counts. Tadpoles graze algae, fly larvae feed in damp litter and mosquito larvae feed in standing water. Broods wait when food or conditions are poor. Laid includes eggs lost before hatching.</p>
 </details>
 <details class="journal-section" id="tree-browse-journal"><summary>Tree browsing by species</summary>
 <table class="egg-table">

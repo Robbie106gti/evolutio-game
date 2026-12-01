@@ -182,7 +182,7 @@ function landSearchTarget(a: Animal, time: number, depthAt: (x: number, z: numbe
   delete a[key];
 }
 
-import { hasDormantEggs, insectEggPatch, insectEggTemperature, insectNurseries, stepInsectEgg } from "./insect-incubation.ts";
+import { hasDormantEggs, insectEggPatch, insectEggTemperature, insectNurseries, stepInsectEgg, larvalStage, feedLarva, foodRemaining, nurseryFood, insectBroodReady } from "./insect-incubation.ts";
 import { findFishWater, isFishWater } from "./fish-habitat.ts";
 import { turtleNestSite } from "./egg-sites.ts";
 import { FROG_WORM_DEPTH, shoreNursery, frogShoreFood } from "./frog-nursery.ts";
@@ -817,15 +817,22 @@ export class World {
       for (const a of this.animals) {
         if (a.energy <= 0 || !nearby(a)) continue;
         if (a.species === parent.species && a.id !== parent.id) competitors++;
-        if ((frog || parent.species === "spider") && isInsect(a.species)) food++;
+        if (parent.species === "spider" && isInsect(a.species)) food++;
       }
       for (const egg of this.eggs)
         if (egg.embryo.species === parent.species && nearby(egg.embryo)) competitors += 0.5;
-      if (isInsect(parent.species)) {
+      // Count food available to this life stage. Adult prey cannot feed tadpoles.
+      if (frog) food = (shoreSites?.pond.algae ?? 0) * 100;
+      else if (species === "fly" || species === "mosquito") {
+        const depthAt = createWaterQuery(this.ponds, this.weather.land);
+        const patch = nurseryFood(species, site.x, site.z, depthAt(site.x, site.z),
+          this.weather.land, this.ponds, pondFoodQuery(this.ponds, depthAt, this.weather.land));
+        food = foodRemaining(patch) * 100;
+      } else if (isInsect(parent.species)) {
         for (const plant of this.plants)
           if (nearby(plant) && worthBrowsing(plant, 80, parent.species))
             food += plant.energy / PLANTS[plant.kind].capacity;
-        if (parent.species === "ant" || parent.species === "fly")
+        if (parent.species === "ant")
           for (const remains of [...this.plantRemains, ...this.carcasses])
             if (nearby(remains)) food += (1 - remains.decay) * remainsMass(remains);
       }
@@ -1185,8 +1192,12 @@ export class World {
           temperature = insectEggTemperature(this.time, this.weather, index);
           eggTemperatures.set(index, temperature);
         }
-        stepInsectEgg(egg, dt, temperature, depth, soil.moisture, soil.litter,
-          insectEggCounts.get(insectEggPatch(index, a.species)) ?? 1);
+        const stage = larvalStage(egg);
+        const ready = insectBroodReady(egg, a.species, temperature, depth, soil.moisture, soil.litter);
+        const feeding = stage && ready
+          ? feedLarva(stage, egg, dt, nurseryFood(stage, a.x, a.z, depth, this.weather.land, this.ponds, foodAt)) : 1;
+        stepInsectEgg(egg, dt, temperature, depth, ready,
+          insectEggCounts.get(insectEggPatch(index, a.species)) ?? 1, feeding);
       } else {
         const pantry = a.species === "ant" && egg.buried ? nurseryDens.get(a.home)?.pantry : undefined;
         // Laying provisions the egg up front. Extra food supports faster brood care.
@@ -1194,7 +1205,10 @@ export class World {
         const source = pantry && stock && (pantry.crop ?? 0) > pantry[stock] ? "crop" : stock;
         const ration = pantry && source ? Math.min(pantry[source] ?? 0, dt * 0.02) : 0;
         if (pantry && source && ration) pantry[source] = (pantry[source] ?? 0) - ration;
-        egg.age += dt + ration * 20;
+        const stage = larvalStage(egg);
+        const growth = stage === "frog"
+          ? feedLarva(stage, egg, dt, nurseryFood(stage, a.x, a.z, depth, this.weather.land, this.ponds, foodAt)) : 1;
+        egg.age += (dt + ration * 20) * growth;
         const wet = depth > a.altitude + 0.1;
         const waterEgg = SPECIES[a.species].capabilities.waterEggs;
         if (waterEgg !== wet) egg.health -= dt * 3;

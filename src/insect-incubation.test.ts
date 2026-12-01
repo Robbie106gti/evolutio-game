@@ -1,7 +1,7 @@
 import { landAt, landIndex } from "./terrain.ts";
 import { decodeSave, encodeSave } from "./save.ts";
 import { SPECIES, World } from "./sim.ts";
-import { insectEggCanDevelop } from "./insect-incubation.ts";
+import { insectEggCanDevelop, larvalStage } from "./insect-incubation.ts";
 import { initialPonds, waterDepth } from "./ecology.ts";
 import { stepReproduction } from "./reproduction.ts";
 import { eggSummary } from "./egg-summary.ts";
@@ -191,3 +191,20 @@ check(!insectEggCanDevelop("fly", 7, 0, 0.6, 0.2) &&
 check(!insectEggCanDevelop("bug", 20, 0, 0.24, 0.1) &&
   insectEggCanDevelop("bug", 20, 0, 0.4, 0.1),
   "Bug eggs wait for a wetter spell");
+// The production tick must debit the actual saveable patch, not the
+// interpolated soil sample returned by landAt.
+const larva = single.eggs[0];
+const tile = single.weather.land![landIndex(larva.embryo.x, larva.embryo.z)];
+larva.age = larva.duration * 0.3;
+const before = tile.litter;
+const age = larva.age;
+single.step(0.1);
+check(tile.litter < before && larva.age > age, "A fly larva gains development from real local litter");
+tile.litter = 0;
+const stalled = larva.age;
+single.step(0.1);
+check(larva.age === stalled, "An exhausted patch cannot grow a fly larva");
+check(eggSummary(single).some(r => r.species === "fly" && r.larvae === 1 && r.waiting === 1),
+  "The journal distinguishes a waiting larva");
+larva.age = larva.duration * 0.8;
+check(!larvalStage(larva), "A fly pupa finishes on its reserves");

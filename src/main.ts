@@ -584,8 +584,8 @@ function updateEggJournal() {
   if (!($("egg-journal") as HTMLDetailsElement).open) return;
   const rows = eggSummary(world);
   const body = $("egg-rows");
-  const html = rows.map(({ species, laid, developing, waiting }) =>
-    `<tr><th scope="row">${SPECIES[species].label}</th><td>${laid.toLocaleString()}</td><td>${developing.toLocaleString()}</td><td>${waiting.toLocaleString()}</td></tr>`,
+  const html = rows.map(({ species, laid, developing, waiting, larvae }) =>
+    `<tr><th scope="row">${SPECIES[species].label}</th><td>${laid.toLocaleString()}</td><td>${developing.toLocaleString()}</td><td>${waiting.toLocaleString()}</td><td>${larvae.toLocaleString()}</td></tr>`,
   ).join("");
   if (body.innerHTML !== html) body.innerHTML = html;
 }

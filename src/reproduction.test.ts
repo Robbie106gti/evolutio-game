@@ -310,6 +310,7 @@ check(developingSpiderEggs(1) < developingSpiderEggs(20),
 for (const species of ["bug", "fly"] as const) {
   const habitat = island();
   habitat.plants = [];
+  for (const cell of habitat.weather.land!) cell.litter = 0;
   const layer = adult(habitat, species, "female", -30);
   layer.z = 25;
   habitat.random = () => 0.5;
