@@ -209,3 +209,22 @@ brood.time = Math.floor(brood.time) + 0.95;
 brood.step(0.1);
 if (brood.eggsLaid !== beforeRationedBrood + 4 || nest.pantry!.carrion <= 0)
   throw Error("A hungry colony with eight stored energy can fund four eggs and retain adult food");
+
+const returningQueenWorld = new World(52);
+returningQueenWorld.animals = []; returningQueenWorld.dens = []; returningQueenWorld.eggs = [];
+returningQueenWorld.naturalReproduction = true;
+const returningQueen = returningQueenWorld.addAnimal("grazer", undefined, "ant");
+const returningWorker = returningQueenWorld.addAnimal("grazer", undefined, "ant");
+const returningHill = returningQueenWorld.dens.find(d => d.pantry)!;
+Object.assign(returningHill, { progress: 1, x: -30, z: 25, queen: returningQueen.id });
+Object.assign(returningQueen, { home: returningHill.id, x: -29.05, z: 25, angle: Math.PI, hydration: 100, age: 30, energy: 75, sex: "female", cooldown: 0 });
+Object.assign(returningWorker, { home: returningHill.id, x: -30, z: 25, age: 30, energy: 75, sex: "male", cooldown: 0 });
+Object.assign(returningHill.pantry!, { carrion: 40, "dead plants": 0, crop: 0 });
+const nearbyFrog = returningQueenWorld.addAnimal("hunter", undefined, "frog");
+Object.assign(nearbyFrog, { x: -25, z: 25, energy: 95, restTimer: 100 });
+returningHill.antDanger = { x: -28, z: 25, until: 100, predator: nearbyFrog.id };
+Object.assign(returningQueen, { sensedThreat: nearbyFrog.id, nextSenseAt: 1000,
+  antLoad: { food: "crop", energy: 3 } });
+for (let i = 0; i < 100 && !returningQueenWorld.eggsLaid; i++) returningQueenWorld.step(0.1);
+if (!returningQueenWorld.eggsLaidBySpecies.ant || returningQueen.antLoad || Math.hypot(returningQueen.x - returningHill.x, returningQueen.z - returningHill.z) > 0.85)
+  throw Error("An offset mature queen should return inside the laying radius and lay");

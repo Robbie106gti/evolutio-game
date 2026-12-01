@@ -1648,7 +1648,8 @@ export class World {
           }
           if (hill) a.home = hill.id;
         }
-        const worker = !!hill?.pantry && hill.progress >= 1 && a.id !== hill.queen;
+        const queen = !!hill?.pantry && hill.progress >= 1 && a.id === hill.queen;
+        const worker = !!hill?.pantry && hill.progress >= 1 && !queen;
         if (worker && hill?.antTrail && (hill.antTrail.expires < this.time ||
             !(remainsIds.has(hill.antTrail.source) || (plantById.has(hill.antTrail.source) && antCropAvailable(plantById.get(hill.antTrail.source)!))))) delete hill.antTrail;
         if (hill?.antDanger && hill.antDanger.until <= this.time) delete hill.antDanger;
@@ -2700,7 +2701,7 @@ export class World {
           need = undefined;
           needState = "";
         }
-        if (threat && hill?.pantry && hill.progress >= 1 &&
+        if (threat && !queen && hill?.pantry && hill.progress >= 1 &&
             Math.hypot(a.x - hill.x, a.z - hill.z) <= 3) {
           need = hill;
           needState = "Returning home";
@@ -3273,7 +3274,15 @@ export class World {
             stationary = false;
           }
         }
-        if (hill?.pantry && !threat && !thirsty && !deep) {
+        // The entrance shields a worker within one unit, but a queen must
+        // reach the brood chamber. On alarm, use a dry hill as the refuge
+        // if close or if the journey takes her away from the predator.
+        const refuge = queen && hill && depthAt(hill.x, hill.z) <= 0.1 ? hill : undefined;
+        const retreatToHill = refuge && threat && (
+          Math.hypot(a.x - refuge.x, a.z - refuge.z) <= 3 ||
+          (refuge.x - a.x) * (a.x - threat.x) + (refuge.z - a.z) * (a.z - threat.z) >= 0
+        );
+        if (hill?.pantry && (!threat || retreatToHill) && (!queen || refuge) && !thirsty && !deep) {
           const pantry = hill.pantry;
           const remains = pantry.carrion > pantry["dead plants"] ? "carrion" : "dead plants";
           const source = (pantry.crop ?? 0) > pantry[remains] ? "crop" : remains;
@@ -3284,7 +3293,7 @@ export class World {
             stationary = Math.hypot(a.x - hill.x, a.z - hill.z) < 0.65;
             if (a.antLoad) {
               needState = "Carrying food to hill";
-              if (!stationary)
+              if (!stationary && !queen)
                 need = coveredReturnWaypoint(a, hill, p => coverAt(p).cover, depthAt, hill.antDanger);
               if (a.antLoad.points) markTrail(a.antLoad.points, a);
               if (a.antLoad.energy >= 1 && a.antLoad.source && a.antLoad.points && (remainsIds.has(a.antLoad.source) || plantById.has(a.antLoad.source))) {
@@ -3312,7 +3321,7 @@ export class World {
           } else if (a.id === hill.queen) {
             need = hill;
             target = undefined;
-            stationary = Math.hypot(a.x-hill.x,a.z-hill.z) < 0.55;
+            stationary = Math.hypot(a.x - hill.x, a.z - hill.z) < 0.55;
             needState = stationary ? "Tending brood" : "Returning home";
           } else if (!restDue && !social && !["Eating remains", "Seeking remains", "Drinking"].includes(needState)) {
             if (trail && !need && (!target || target.id !== trail.source)) {
