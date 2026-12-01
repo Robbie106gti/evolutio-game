@@ -1021,7 +1021,11 @@ export class World {
       let queen = ants.find(a => a.id === hill.queen && canReproduce(a));
       if (!queen) {
         queen = ants.filter(a => reproductiveSex(a) === "female" && canReproduce(a))
-          .sort((a,b) => b.energy - a.energy)[0];
+          .sort((a, b) => {
+            const distance = (ant: Animal) => Math.hypot(ant.x - hill.x, ant.z - hill.z);
+            return Number(distance(b) <= 0.85) - Number(distance(a) <= 0.85) ||
+              distance(a) - distance(b) || b.energy - a.energy;
+          })[0];
         hill.queen = queen?.id;
       }
       if (!queen || queen.cooldown > 0 || queen.reproductive?.mate || !canReproduce(queen) || !hasBreedingHealth(queen) ||
@@ -3288,9 +3292,9 @@ export class World {
         // reach the brood chamber. On alarm, use a dry hill as the refuge
         // when the route is short, leads away from the predator, or passes
         // well clear of it on ground an ant can cross.
-        const refuge = queen && hill && depthAt(hill.x, hill.z) <= 0.1 ? hill : undefined;
+        const refuge = (queen || a.antLoad) && hill && depthAt(hill.x, hill.z) <= 0.1 ? hill : undefined;
         const retreatToHill = refuge && threat && (
-          Math.hypot(a.x - refuge.x, a.z - refuge.z) <= 3 ||
+          (queen && Math.hypot(a.x - refuge.x, a.z - refuge.z) <= 3) ||
           (safeDenRoute(a, refuge, depthAt) && (
             (refuge.x - a.x) * (a.x - threat.x) + (refuge.z - a.z) * (a.z - threat.z) >= 0 ||
             segmentDistance(threat.x, threat.z, a, refuge) > 2
@@ -3300,7 +3304,7 @@ export class World {
           const pantry = hill.pantry;
           const remains = pantry.carrion > pantry["dead plants"] ? "carrion" : "dead plants";
           const source = (pantry.crop ?? 0) > pantry[remains] ? "crop" : remains;
-          const broodReserve = hill.queen && a.energy >= 25 ? 4 : 0;
+          const broodReserve = !queen && hill.queen && a.energy >= 25 ? 4 : 0;
           if (a.antLoad || hill.progress < 1 || (a.energy < (a.id === hill.queen ? 65 : hill.queen ? 45 : 50) && (pantry[source] ?? 0) > broodReserve)) {
             need = hill;
             target = undefined;
@@ -3308,7 +3312,7 @@ export class World {
             if (a.antLoad) {
               needState = "Carrying food to hill";
               if (!stationary && !queen)
-                need = coveredReturnWaypoint(a, hill, p => coverAt(p).cover, depthAt, hill.antDanger);
+                need = coveredReturnWaypoint(a, hill, p => coverAt(p).cover, depthAt, threat ?? hill.antDanger);
               if (a.antLoad.points) markTrail(a.antLoad.points, a);
               if (a.antLoad.energy >= 1 && a.antLoad.source && a.antLoad.points && (remainsIds.has(a.antLoad.source) || plantById.has(a.antLoad.source))) {
                 const exposed = hill.antDanger && a.antLoad.points.some(p => nearAntDanger(p, hill.antDanger));

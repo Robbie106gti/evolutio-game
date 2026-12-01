@@ -235,3 +235,15 @@ returningHill.antDanger = { x: -27, z: 26, until: 100, predator: nearbyFrog.id }
 returningQueenWorld.step(0.1);
 if (returningQueen.state !== "Returning home" || returningQueen.x >= -25.5)
   throw Error("A distant alarm off a dry return path should send the queen home");
+
+Object.assign(returningWorker, { x: -30, z: 25, sex: "female", energy: 40, hydration: 100 });
+delete returningHill.queen;
+returningQueenWorld.time = Math.floor(returningQueenWorld.time) + 0.95;
+returningQueenWorld.step(0.1);
+if (returningHill.queen !== returningWorker.id)
+  throw Error("The colony should appoint the eligible female already inside its hill");
+
+Object.assign(returningQueen, { antLoad: { food: "crop", energy: 3 } });
+returningQueenWorld.step(0.1);
+if (String(returningQueen.state) !== "Carrying food to hill")
+  throw Error("A worker should keep its cargo moving home when the predator is clear of its return path");
