@@ -43,7 +43,7 @@ export function recycleLitter(cell: LandCell, dt: number) {
   const recruitment = damp
     ? Math.min(
         cell.litter * 0.35,
-        dt * 0.003 * cell.litter * cell.worms * (1 - cell.worms),
+        dt * 0.009 * cell.litter * cell.worms * (1 - cell.worms),
       )
     : 0;
   cell.litter -= recruitment / 0.35;
