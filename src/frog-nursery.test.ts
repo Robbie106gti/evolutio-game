@@ -35,3 +35,12 @@ const close = foragingTrial(0.2);
 if (close.bug.killedBy !== close.frog.id || close.world.foodTotals.frog?.worms)
   throw Error("An adult strikes a bug within tongue reach ahead of foraging worms");
 console.log("Adult frogs distinguish immediate prey, usable shore food and buried reserves");
+
+const farShore = new World(52);
+for (const tile of farShore.weather.land!) tile.worms = 0.04;
+const origin = { x: -30, z: 25 };
+farShore.weather.land![landIndex(origin.x + 16, origin.z)].worms = 0.8;
+if (frogShoreFood(origin, farShore.weather.land!, () => 0) ||
+    !frogShoreFood(origin, farShore.weather.land!, () => 0, true) ||
+    frogShoreFood(origin, farShore.weather.land!, () => 1, true))
+  throw Error("A hungry frog can search a distant shallow bank while submerged patches stay inaccessible");

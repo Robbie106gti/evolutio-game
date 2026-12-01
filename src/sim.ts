@@ -1021,12 +1021,12 @@ export class World {
           queen.energy < 16 || Math.hypot(queen.x-hill.x, queen.z-hill.z) > 0.85 ||
           waterDepth(this.ponds, hill.x, hill.z, this.weather.land) > 0.1) continue;
       const pantry = hill.pantry;
-      // When the adults are running low, keep food for the queen and workers
-      // that bring the next meal. Well-fed colonies can invest the full pantry.
+      // Hungry adults can reserve up to three quarters of the pantry. The rest
+      // can fund replacement workers if there is enough for two eggs.
       const adultReserve = ants.reduce((sum, ant) => sum +
         clamp(((ant === queen ? 65 : 45) - ant.energy) * 0.25, 0, 4), 0);
       const stock = pantry.carrion + pantry["dead plants"] + (pantry.crop ?? 0);
-      const funded = Math.floor((stock - adultReserve) / 0.5);
+      const funded = Math.floor((stock - Math.min(adultReserve, stock * 0.75)) / 0.5);
       if (funded < 2) continue;
       const previous = queen.reproductive?.previousMate;
       const mate = ants.find(a => a.id === previous) ??
@@ -2511,7 +2511,7 @@ export class World {
               a.hydration = Math.min(100, a.hydration + bite * 12);
             }
           } else if (a.species === "frog" && this.weather.land) {
-            const food = frogShoreFood(a, this.weather.land, depthAt);
+            const food = frogShoreFood(a, this.weather.land, depthAt, a.energy < 60 && !target);
             if (food && (!target || Math.hypot(food.x - a.x, food.z - a.z) < distance)) {
               target = undefined;
               need = food;
@@ -3261,7 +3261,7 @@ export class World {
           const pantry = hill.pantry;
           const remains = pantry.carrion > pantry["dead plants"] ? "carrion" : "dead plants";
           const source = (pantry.crop ?? 0) > pantry[remains] ? "crop" : remains;
-          const broodReserve = hill.queen && a.energy >= 20 ? 1 : 0;
+          const broodReserve = hill.queen && a.energy >= 25 ? 4 : 0;
           if (a.antLoad || hill.progress < 1 || (a.energy < (a.id === hill.queen ? 65 : hill.queen ? 45 : 50) && (pantry[source] ?? 0) > broodReserve)) {
             need = hill;
             target = undefined;
@@ -3282,7 +3282,7 @@ export class World {
             } else {
               needState = stationary ? "Eating at hill" : "Returning home";
               if (stationary) {
-                // Healthy nestmates leave the next pair of eggs provisioned.
+                // Workers in good condition leave a small brood reserve in the store.
                 const meal = Math.min(Math.max(0, (pantry[source] ?? 0) - broodReserve), dt * 5);
                 pantry[source] = (pantry[source] ?? 0) - meal;
                 if (source === "crop") a.energy += meal;

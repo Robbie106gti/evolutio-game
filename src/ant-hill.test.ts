@@ -143,3 +143,14 @@ if (antTripValue(stocked, forager, 12) >= antTripValue(stocked, forager, 3))
 const packed = gatherAntCrop(stocked, forager, {});
 if (packed.source !== "tree seeds" || packed.energy !== 5.6 || stocked.seedFood !== 0 || stocked.liquidFood !== 0.06)
   throw Error("A worker packs finite seeds and leaves the trace of sap on the plant");
+
+for (const worker of brood.animals.filter(ant => ant.species === "ant")) {
+  Object.assign(worker, { energy: 28, x: nest.x, z: nest.z, age: 24 });
+}
+Object.assign(queen, { cooldown: 0, energy: 28 });
+Object.assign(nest.pantry!, { carrion: 8, "dead plants": 0, crop: 0 });
+const beforeRationedBrood = brood.eggsLaid;
+brood.time = Math.floor(brood.time) + 0.95;
+brood.step(0.1);
+if (brood.eggsLaid !== beforeRationedBrood + 4 || nest.pantry!.carrion <= 0)
+  throw Error("A hungry colony with eight stored energy can fund four eggs and retain adult food");

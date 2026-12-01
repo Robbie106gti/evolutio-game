@@ -8,7 +8,7 @@ export const FROG_WORM_DEPTH = 0.45;
 // Ignore traces of exposed worms. The separate buried reserve stays in the soil.
 export const FROG_MIN_FORAGE = 0.02;
 
-const shoreSearch = [1.25, 2.5, 4, 6, 8].flatMap(distance =>
+const shoreSearch = [1.25, 2.5, 4, 6, 8, 12, 16].flatMap(distance =>
   Array.from({ length: 8 }, (_, i) => {
     const angle = i * Math.PI / 4;
     return { dx: distance * Math.cos(angle), dz: distance * Math.sin(angle), distance };
@@ -19,10 +19,12 @@ export function frogShoreFood(
   frog: { x: number; z: number },
   land: LandCell[],
   depthAt: (x: number, z: number) => number,
+  searchFarther = false,
 ) {
   let best: { x: number; z: number } | undefined;
   let bestScore = 0;
   for (const { dx, dz, distance } of shoreSearch) {
+    if (distance > 8 && !searchFarther) break;
     const x = frog.x + dx, z = frog.z + dz;
     if (x * x + z * z >= WORLD_RADIUS * WORLD_RADIUS) continue;
     const worms = availableWorms(land[landIndex(x, z)]);
