@@ -1,9 +1,57 @@
 import type { World } from "./sim.ts";
-import type { Species } from "./model.ts";
+import type { Animal, Species } from "./model.ts";
 import { SPECIES } from "./species.ts";
 import { createWaterQuery } from "./ecology.ts";
 import { findFishWater } from "./fish-habitat.ts";
 import { WORLD_RADIUS } from "./terrain.ts";
+import { reproductiveSex } from "./reproduction.ts";
+
+const pairedFounderSpecies = new Set<Species>(["wolf", "fox", "crocodile", "bird"]);
+
+/** Pair only the founders from this batch; existing animals are never moved. */
+export function placeFounderGroup(world: World, founders: Animal[]) {
+  if (!founders.length || !pairedFounderSpecies.has(founders[0].species)) return;
+  const depthAt = createWaterQuery(world.ponds, world.weather.land);
+  const groups = new Map<string, Animal[]>();
+  for (const founder of founders) {
+    const role = founder.species === "bird" ? founder.birdDiet : founder.species;
+    const group = groups.get(role) ?? [];
+    group.push(founder);
+    groups.set(role, group);
+  }
+  for (const group of groups.values()) {
+    for (let i = 1; i < group.length; i += 2) {
+      const first = group[i - 1], partner = group[i];
+      const sex = reproductiveSex(first);
+      partner.sex = sex === "female" ? "male" : "female";
+      const crocodile = first.species === "crocodile";
+      // Try each founder's original habitat. Both endpoints and the short
+      // path between them must be navigable. Shoreline suits crocodiles too.
+      const suitable = (x: number, z: number) => {
+        if (Math.hypot(x, z) >= WORLD_RADIUS - 1) return false;
+        const depth = depthAt(x, z);
+        return crocodile ? depth > 0.1 || world.ponds.some(p =>
+          Math.abs(Math.hypot(x - p.x, z - p.z) - p.radius * Math.sqrt(p.water) * 1.15) < 1.2)
+          : depth < 0.1;
+      };
+      for (const anchor of [first, partner]) {
+        if (!suitable(anchor.x, anchor.z)) continue;
+        let placed = false;
+        for (let turn = 0; turn < 8; turn++) {
+          const angle = ((first.id + turn) % 8) * Math.PI / 4;
+          const dx = Math.cos(angle) * 1.5, dz = Math.sin(angle) * 1.5;
+          const x = anchor.x + dx, z = anchor.z + dz;
+          if (!suitable(x, z) || !suitable(anchor.x + dx / 2, anchor.z + dz / 2)) continue;
+          const other = anchor === first ? partner : first;
+          Object.assign(other, { x, z, mealX: x, mealZ: z });
+          placed = true;
+          break;
+        }
+        if (placed) break;
+      }
+    }
+  }
+}
 
 type FounderGroup = {
   species: Species;
@@ -26,6 +74,12 @@ export function missingFounderGroups(world: World) {
     if (animal.energy <= 0) continue;
     living.add(animal.species);
     if (animal.species === "bird") birdDiets.add(animal.birdDiet);
+  }
+  for (const egg of world.eggs) {
+    const embryo = egg.embryo;
+    if (egg.health <= 0 || egg.age >= egg.duration) continue;
+    living.add(embryo.species);
+    if (embryo.species === "bird") birdDiets.add(embryo.birdDiet);
   }
   const groups: FounderGroup[] = [];
   for (const species of world.level.availableSpecies) {
@@ -53,8 +107,10 @@ export function introduceMissingSpecies(world: World) {
       continue;
     }
     const sites = species === "mosquito" ? mosquitoFounderSites(world, depthAt) : [];
+    const founders = [];
     for (let i = 0; i < count; i++) {
       const founder = world.addAnimal(SPECIES[species].kind, undefined, species);
+      founders.push(founder);
       founder.sex = i % 2 === 0 ? "female" : "male";
       if (birdDiet) founder.birdDiet = birdDiet;
       if (sites.length) {
@@ -62,6 +118,7 @@ export function introduceMissingSpecies(world: World) {
         Object.assign(founder, { ...site, mealX: site.x, mealZ: site.z });
       }
     }
+    placeFounderGroup(world, founders);
     added.push(group);
   }
   return { added, fishNeedWater };
@@ -93,8 +150,9 @@ export function introduceAnimals(
     throw new Error("This animal is not available in this level.");
   if (![1, 5, 12].includes(count))
     throw new Error("Choose 1, 5 or 12 founders.");
-  for (let i = 0; i < count; i++)
-    world.addAnimal(SPECIES[species].kind, undefined, species);
+  const founders = [];
+  for (let i = 0; i < count; i++) founders.push(world.addAnimal(SPECIES[species].kind, undefined, species));
+  placeFounderGroup(world, founders);
   return count;
 }
 export function establishedOmnivores(world: Pick<World, "animals">) {

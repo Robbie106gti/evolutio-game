@@ -6,6 +6,7 @@ import {
   missingFounderGroups,
   establishedOmnivores,
 } from "./animal-introduction.ts";
+import { reproductiveSex } from "./reproduction.ts";
 import { createWaterQuery } from "./ecology.ts";
 import { encodeSave, decodeSave } from "./save.ts";
 function check(ok: unknown, message: string) {
@@ -90,3 +91,24 @@ check(
 console.log(
   "Animal introduction, repeated additions, challenge evidence and migration passed",
 );
+
+for (const seed of [42, 123, 7823, 9371, 271828]) {
+  const island = new World(seed, undefined, true);
+  for (const species of ["wolf", "fox", "crocodile", "bird"] as const) {
+    const founders = island.animals.filter(a => a.species === species);
+    const paired = founders.filter(a => founders.some(b => b !== a &&
+      reproductiveSex(a) !== reproductiveSex(b) &&
+      (species !== "bird" || a.birdDiet === b.birdDiet) && Math.hypot(a.x-b.x, a.z-b.z) <= 2));
+    check(paired.length >= founders.length - (species === "bird" ? 2 : 1),
+      `Nearby opposite-sex ${species} founders on seed ${seed}`);
+  }
+}
+const pending = new World(42);
+const mother = pending.addAnimal("hunter", undefined, "bird");
+mother.birdDiet = "raptor";
+pending.animals = [mother];
+pending.layClutch(mother, 1);
+pending.animals = [];
+check(!missingFounderGroups(pending).some(g => g.birdDiet === "raptor"), "A viable egg keeps the lineage present");
+pending.eggs[0].health = 0;
+check(missingFounderGroups(pending).some(g => g.birdDiet === "raptor"), "A lost brood cannot maintain a lineage");

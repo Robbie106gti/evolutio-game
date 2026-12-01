@@ -87,7 +87,8 @@ export type MateNeighborhoods = Map<number, number[]>;
 const distance = (a: MatePosition, b: MatePosition) =>
   Math.hypot(a.x - b.x, a.z - b.z);
 function nearbyMates<T extends MatePosition>(grid: SpatialGrid<T>, a: T) {
-  const range = a.species === "fish" ? 12 : isFlyingInsect(a.species) ? 55 : isInsect(a.species) ? 32 : a.species === "scorpion" ? 40 : 20;
+  const range = a.species === "fish" ? 12 : isFlyingInsect(a.species) ? 55 : isInsect(a.species) ? 32 : a.species === "scorpion" ? 40 :
+    (a.species === "wolf" || a.species === "fox" || a.species === "crocodile" || a.species === "bird") ? 42 : 20;
   return grid
     .near(a.x, a.z, range)
     .filter(
@@ -345,7 +346,7 @@ export function stepReproduction(
     (closest.reproductive ??= {}).target = a.id;
     if (distance(a, closest) > 2) {
       if (isInsect(a.species) || a.species === "scorpion" || a.species === "spider" ||
-          a.species === "snake" || a.species === "fish" || a.species === "frog" || a.species === "crocodile" || a.species === "crab" || a.species === "cat" || a.species === "fox")
+          a.species === "snake" || a.species === "fish" || a.species === "frog" || a.species === "crocodile" || a.species === "crab" || a.species === "cat" || a.species === "fox" || a.species === "wolf" || a.species === "bird")
         (a.reproductive ??= {}).target = closest.id;
       continue;
     }

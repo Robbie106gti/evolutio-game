@@ -187,6 +187,7 @@ import { findFishWater, isFishWater } from "./fish-habitat.ts";
 import { turtleNestSite } from "./egg-sites.ts";
 import { FROG_WORM_DEPTH, shoreNursery, frogShoreFood } from "./frog-nursery.ts";
 import { diseaseTarget, hasBreedingHealth, illnessSpeed, illnessVulnerability, prepareAnimalDisease, spreadInfection } from "./animal-disease.ts";
+import { placeFounderGroup } from "./animal-introduction.ts";
 
 // Keep a return-trip ration while sharing even small finds with the hill.
 function workerShare(ant: Animal, harvest: number) {
@@ -302,9 +303,12 @@ export class World {
     for (let i = 0; i < level.initial.plantAttempts; i++) this.addPlant();
     // Established islands begin with seeds already on the ground around plants.
     for (const plant of this.plants) plant.seedFood = SEED_FOOD[plant.kind].capacity;
-    for (const [species, count] of level.initial.animals)
+    for (const [species, count] of level.initial.animals) {
+      const founders = [];
       for (let i = 0; i < count; i++)
-        this.addAnimal(SPECIES[species].kind, undefined, species);
+        founders.push(this.addAnimal(SPECIES[species].kind, undefined, species));
+      placeFounderGroup(this, founders);
+    }
     this.record();
   }
   random() {
@@ -2649,7 +2653,8 @@ export class World {
             ? animalById.get(a.reproductive.target)
             : undefined;
         const seeksMate = a.species === "snake" || isInsect(a.species) || a.species === "scorpion" || a.species === "spider" ||
-          a.species === "frog" || a.species === "crocodile" || a.species === "fish" || a.species === "crab";
+          a.species === "frog" || a.species === "crocodile" || a.species === "fish" || a.species === "crab" ||
+          a.species === "fox" || a.species === "wolf" || a.species === "bird";
         if (
           (!need || (seeksMate && ["Seeking habitat", "Foraging", "Eating mushrooms", "Seeking mushrooms", "Seeking remains", "Eating remains", "Foraging worms", "Seeking worms", "Aquatic feeding"].includes(needState))) &&
           !threat &&
