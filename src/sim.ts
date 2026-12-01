@@ -27,6 +27,7 @@ import {
   consumeRemains,
   availableWorms,
   eatWorms,
+  WORM_NUTRITION,
   DETRITUS_NUTRITION,
   DETRITUS_BITE_RATE,
   remainsMass,
@@ -185,7 +186,7 @@ function landSearchTarget(a: Animal, time: number, depthAt: (x: number, z: numbe
 import { hasDormantEggs, insectEggPatch, insectEggTemperature, insectNurseries, stepInsectEgg, larvalStage, feedLarva, foodRemaining, nurseryFood, insectBroodReady } from "./insect-incubation.ts";
 import { findFishWater, isFishWater } from "./fish-habitat.ts";
 import { turtleNestSite } from "./egg-sites.ts";
-import { FROG_MIN_FORAGE, FROG_WORM_DEPTH, shoreNursery, frogShoreFood } from "./frog-nursery.ts";
+import { FROG_MIN_FORAGE, FROG_WORM_DEPTH, shoreNursery, frogInsectSite, frogShoreFood } from "./frog-nursery.ts";
 import { diseaseTarget, hasBreedingHealth, illnessSpeed, illnessVulnerability, prepareAnimalDisease, spreadInfection } from "./animal-disease.ts";
 import { placeFounderGroup } from "./animal-introduction.ts";
 
@@ -2305,7 +2306,7 @@ export class World {
           (a.species === "spider" ? ambushCover.sand : ambushCover.name === "Desert"));
         const tongueReach = a.species === "frog" && target && "genes" in target && isInsect(target.species)
           ? 0.65 * grownBodySize(a) : 0;
-        const reach = 0.65 + g.size * 0.35 * g.length + tongueReach;
+        let reach = 0.65 + g.size * 0.35 * g.length + tongueReach;
         let scorpionScouting = false;
         if (a.species === "scorpion") {
           if (a.mealEnergy > 0) a.lastPreyAt = this.time;
@@ -2514,7 +2515,7 @@ export class World {
             stationary = true;
             if (a.altitude < 0.5) {
               const bite = eatWorms(cell, dt * (a.species === "frog" ? 2 : a.species === "spider" ? 0.5 : 1));
-              ingest(this.foodTotals, a, "worms", bite * 110);
+              ingest(this.foodTotals, a, "worms", bite * WORM_NUTRITION);
               a.hydration = Math.min(100, a.hydration + bite * 12);
             }
           } else if (a.species === "frog" && this.weather.land) {
@@ -2523,6 +2524,24 @@ export class World {
               target = undefined;
               need = food;
               needState = "Seeking worms";
+            }
+            if (!food && !target) {
+              const insectSite = frogInsectSite(a, this.weather.land, this.time, depthAt);
+              if (insectSite) {
+                const strikeReach = reach + 0.65 * grownBodySize(a);
+                const insect = animalGrid.findNear(a.x, a.z, strikeReach, other =>
+                  other.energy > 0 && isInsect(other.species) && canReachPrey(a, other) &&
+                  Math.hypot(other.x - a.x, other.z - a.z) < strikeReach);
+                if (insect) {
+                  reach = strikeReach;
+                  target = insect;
+                  distance = Math.hypot(a.x - insect.x, a.z - insect.z);
+                } else {
+                  need = insectSite;
+                  needState = "Searching for prey";
+                  stationary = Math.hypot(a.x - insectSite.x, a.z - insectSite.z) < 0.55;
+                }
+              }
             }
           } else if (!target) {
             let best = 0.02;
