@@ -1,7 +1,7 @@
 import { coveredReturnWaypoint, markTrail, nextTrailPoint, nearAntDanger } from "./ant-trails.ts";
 import { crabShoreTarget, turnFromBank } from "./shore-movement.ts";
 import { recordApproach, recordBugStep } from "./bug-routes.ts";
-import { ANIMAL_ENERGY_CAPACITY, NEWBORN_ENERGY, SNAKE_EGG_ENERGY, browseValue, antCropAvailable, antTripValue, gatherAntCrop, worthBrowsing, growSeedFood, growPlantLiquid, harvestPlant, ingestPlantFood, ingest, eggYield, maintenanceRate, mealYield, SEED_FOOD, type FoodTotals, type TreeBrowseDamage } from "./food-energy.ts";
+import { ANIMAL_ENERGY_CAPACITY, NEWBORN_ENERGY, SNAKE_EGG_ENERGY, browseValue, antCropAvailable, antTripValue, gatherAntCrop, worthBrowsing, growSeedFood, growPlantLiquid, harvestPlant, ingestPlantFood, ingest, eggYield, basalEnergyCost, mealYield, SEED_FOOD, type FoodTotals, type TreeBrowseDamage } from "./food-energy.ts";
 import { pondFoodQuery } from "./pond-food.ts";
 import { canGrowCactus } from "./cactus-habitat.ts";
 import { disperseSeed, storeDormantSeed, collectSeed, dropSeed } from "./seed-dispersal.ts";
@@ -26,7 +26,7 @@ import {
 import {
   consumeRemains,
   availableWorms,
-  eatWorms,
+  WORM_NUTRITION, eatWorms,
   DETRITUS_NUTRITION,
   DETRITUS_BITE_RATE,
   remainsMass,
@@ -83,7 +83,6 @@ import {
   stepWater,
   detectionRange, visualSearchRadius, visiblyMoving,
   concealedAmbush,
-  eyesightCost,
   initialPonds,
   habitat,
   stepLandscape,
@@ -185,7 +184,7 @@ function landSearchTarget(a: Animal, time: number, depthAt: (x: number, z: numbe
 import { hasDormantEggs, insectEggPatch, insectEggTemperature, insectNurseries, stepInsectEgg, larvalStage, feedLarva, foodRemaining, nurseryFood, insectBroodReady } from "./insect-incubation.ts";
 import { findFishWater, isFishWater } from "./fish-habitat.ts";
 import { turtleNestSite } from "./egg-sites.ts";
-import { FROG_MIN_FORAGE, FROG_WORM_DEPTH, shoreNursery, frogShoreFood } from "./frog-nursery.ts";
+import { adultFrogWormPatch, FROG_WORM_EFFORT, FROG_MIN_FORAGE, FROG_WORM_DEPTH, shoreNursery, frogShoreFood } from "./frog-nursery.ts";
 import { diseaseTarget, hasBreedingHealth, illnessSpeed, illnessVulnerability, prepareAnimalDisease, spreadInfection } from "./animal-disease.ts";
 import { placeFounderGroup } from "./animal-introduction.ts";
 
@@ -1312,6 +1311,12 @@ export class World {
     );
     const plantGrid = new SpatialGrid(this.plants);
     const animalGrid = new SpatialGrid(this.animals, 8);
+    const wormDiggers = new Map<number, number>();
+    for (const animal of this.animals) {
+      if (animal.state !== "Foraging worms") continue;
+      const tile = landIndex(animal.x, animal.z);
+      wormDiggers.set(tile, (wormDiggers.get(tile) ?? 0) + 1);
+    }
     if (Math.floor(previousTime) !== Math.floor(this.time) && this.eggs.length) {
       const fed = new Set<number>();
       this.eggs = this.eggs.filter(egg => {
@@ -2517,18 +2522,22 @@ export class World {
         ) {
           const cell = this.weather.land?.[landIndex(a.x, a.z)];
           const wadingDepth = a.species === "frog" ? FROG_WORM_DEPTH : 0.1;
-          if (cell && (a.species !== "spider" || cell.moisture > 0.45) && availableWorms(cell) > (a.species === "scorpion" ? 0.08 : a.species === "frog" ? FROG_MIN_FORAGE : 0.002) && depthAt(a.x, a.z) < wadingDepth) {
+          const adultFrog = a.species === "frog" && !youngFrog;
+          const farther = a.energy < 60 && !target;
+          const adultPatch = adultFrog && this.weather.land
+            ? adultFrogWormPatch(a, this.weather.land, depthAt, wormDiggers, farther) : undefined;
+          if (cell && (!adultFrog || adultPatch === a) && (a.species !== "spider" || cell.moisture > 0.45) && availableWorms(cell) > (a.species === "scorpion" ? 0.08 : a.species === "frog" ? FROG_MIN_FORAGE : 0.002) && depthAt(a.x, a.z) < wadingDepth) {
             if (a.species === "frog") target = undefined;
             need = { x: a.x, z: a.z };
             needState = "Foraging worms";
             stationary = true;
             if (a.altitude < 0.5) {
-              const bite = eatWorms(cell, dt * (a.species === "frog" ? 2 : a.species === "spider" ? 0.5 : 1));
-              ingest(this.foodTotals, a, "worms", bite * 110);
+              const bite = eatWorms(cell, dt * (a.species === "frog" ? FROG_WORM_EFFORT : a.species === "spider" ? 0.5 : 1));
+              ingest(this.foodTotals, a, "worms", bite * WORM_NUTRITION);
               a.hydration = Math.min(100, a.hydration + bite * 12);
             }
           } else if (a.species === "frog" && this.weather.land) {
-            const food = frogShoreFood(a, this.weather.land, depthAt, a.energy < 60 && !target);
+            const food = adultFrog ? adultPatch : frogShoreFood(a, this.weather.land, depthAt, farther);
             if (food && (!target || Math.hypot(food.x - a.x, food.z - a.z) < distance)) {
               target = undefined;
               need = food;
@@ -3599,20 +3608,7 @@ export class World {
                 ? 0.5
                 : 1) *
           ((wolfRoaming || huntingState === "Pursuing prey" ? 0.055 : 0.09) * speed * speed * g.size +
-          maintenanceRate(a.species) * (0.025 *
-            (g.insulation * g.insulation + g.waterproofing * g.waterproofing) +
-            0.015 * g.endurance * g.endurance +
-            0.02 * g.longevity * g.longevity +
-            0.015 / g.maturation +
-            0.025 * (g.droughtTolerance + g.immunity + g.swimming) +
-            0.075 * g.size * g.length +
-            0.02 * g.cadence * g.cadence +
-            (a.species === "snake" ? 0 : 0.025 * g.limbs) +
-            0.005 * g.neurons +
-            0.001 * g.neurons * 8 +
-            0.004 * g.sense +
-            eyesightCost(g.eyesight) +
-            0.01 * g.digging * g.digging));
+          basalEnergyCost(a));
         a.energy -=
           dt *
           (a.altitude > 0.6 && needState !== "Sleeping" ? 0.08 * g.size : 0);

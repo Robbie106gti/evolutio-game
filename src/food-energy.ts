@@ -1,5 +1,6 @@
 import type { Animal, Egg, Plant, PlantKind, Species } from "./model.ts";
 import { isFlyingInsect, isInsect, PLANTS, SPECIES } from "./species.ts";
+import { eyesightCost } from "./ecology.ts";
 import { clamp, grownBodySize } from "./biology.ts";
 import { plantEfficiency } from "./mouse-lineages.ts";
 
@@ -24,6 +25,24 @@ export function maintenanceRate(species: Species) {
   if (species === "snake") return 0.12;
   if (species === "spider" || species === "scorpion") return 0.25;
   return 1;
+}
+
+export function basalEnergyCost(a: Animal) {
+  const g = a.genes;
+  return maintenanceRate(a.species) * (0.025 *
+    (g.insulation * g.insulation + g.waterproofing * g.waterproofing) +
+    0.015 * g.endurance * g.endurance +
+    0.02 * g.longevity * g.longevity +
+    0.015 / g.maturation +
+    0.025 * (g.droughtTolerance + g.immunity + g.swimming) +
+    0.075 * g.size * g.length +
+    0.02 * g.cadence * g.cadence +
+    (a.species === "snake" ? 0 : 0.025 * g.limbs) +
+    0.005 * g.neurons +
+    0.001 * g.neurons * 8 +
+    0.004 * g.sense +
+    eyesightCost(g.eyesight) +
+    0.01 * g.digging * g.digging);
 }
 
 export function eggYield(egg: Egg, eater: Animal) {

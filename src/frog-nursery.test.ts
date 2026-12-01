@@ -1,5 +1,5 @@
 import { World, maturityAge } from "./sim.ts";
-import { frogShoreFood } from "./frog-nursery.ts";
+import { adultFrogWormPatch, frogShoreFood } from "./frog-nursery.ts";
 import { landIndex } from "./terrain.ts";
 
 function foragingTrial(preyDistance: number, froglet = false, inPond = false) {
@@ -60,3 +60,26 @@ if (frogShoreFood(origin, farShore.weather.land!, () => 0) ||
     !frogShoreFood(origin, farShore.weather.land!, () => 0, true) ||
     frogShoreFood(origin, farShore.weather.land!, () => 1, true))
   throw Error("A hungry frog can search a distant shallow bank while submerged patches stay inaccessible");
+
+const bank = new World(52);
+bank.animals = []; bank.eggs = []; bank.plants = []; bank.time = 90.15;
+const adult = bank.addAnimal("hunter", undefined, "frog");
+Object.assign(adult, { x: -25, z: 25, angle: 0, age: 35, energy: 28, hydration: 100, cooldown: 1000 });
+adult.genes.weights.fill(0);
+const soil = bank.weather.land!;
+for (const tile of soil) tile.worms = 0.04;
+const start = landIndex(adult.x, adult.z), rich = landIndex(adult.x + 4, adult.z);
+soil[start].worms = 0.065;
+soil[rich].worms = 0.64;
+const crowded = new Map([[rich, 200]]);
+if (adultFrogWormPatch(adult, soil, () => 0, crowded, true) !== adult ||
+    adultFrogWormPatch(adult, soil, (x, z) => landIndex(x, z) === rich ? 1 : 0, new Map(), true) !== adult ||
+    adultFrogWormPatch({ ...adult, energy: 0.01 }, soil, () => 0, new Map(), true)?.x !== adult.x)
+  throw Error("A frog stays with local food when a richer patch is crowded, submerged or too costly to reach");
+bank.step(0.1);
+if (adult.state !== "Seeking worms" || bank.foodTotals.frog?.worms)
+  throw Error("A hungry adult should leave a trace of exposed worms for a better feeding patch");
+for (let tick = 0; tick < 57; tick++) bank.step(0.1);
+if (landIndex(adult.x, adult.z) !== rich || adult.energy <= 40 || (bank.foodTotals.frog?.worms ?? 0) < 15 ||
+    bank.weather.land![rich].worms >= 0.64 || bank.weather.land![rich].worms < 0.04)
+  throw Error("The frog should reach the richer tile, eat its finite stock and recover travel energy");

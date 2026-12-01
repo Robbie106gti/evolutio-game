@@ -1,12 +1,18 @@
 import type { Pond } from "./ecology.ts";
-import { availableWorms } from "./decomposition.ts";
+import { availableWorms, wormBite, WORM_NUTRITION } from "./decomposition.ts";
 import { distributeEggSites } from "./egg-sites.ts";
-import type { Egg } from "./model.ts";
+import { ageAgility } from "./biology.ts";
+import { illnessSpeed } from "./animal-disease.ts";
+import { basalEnergyCost } from "./food-energy.ts";
+import { SPECIES } from "./species.ts";
+import type { Animal, Egg } from "./model.ts";
 import { landIndex, WORLD_RADIUS, type LandCell } from "./terrain.ts";
 
 export const FROG_WORM_DEPTH = 0.45;
 // Ignore traces of exposed worms. The separate buried reserve stays in the soil.
 export const FROG_MIN_FORAGE = 0.02;
+export const FROG_WORM_EFFORT = 2;
+const maximumWormEnergyPerSecond = wormBite(1, FROG_WORM_EFFORT) * WORM_NUTRITION;
 
 const shoreSearch = [1.25, 2.5, 4, 6, 8, 12, 16].flatMap(distance =>
   Array.from({ length: 8 }, (_, i) => {
@@ -33,6 +39,54 @@ export function frogShoreFood(
     if (score <= bestScore || depthAt(x, z) >= FROG_WORM_DEPTH) continue;
     best = { x, z };
     bestScore = score;
+  }
+  return best;
+}
+
+// Compare staying here with moving. Four seconds of digging is enough to
+// discount a bare patch without assuming the frog can drain an entire tile.
+export function adultFrogWormPatch(
+  frog: Animal, land: LandCell[], depthAt: (x: number, z: number) => number,
+  diggers: ReadonlyMap<number, number>, searchFarther: boolean,
+) {
+  const g = frog.genes;
+  const pace = g.speed * SPECIES.frog.speed * ageAgility(frog) * illnessSpeed(frog) *
+    Math.sqrt(g.stride * g.cadence * g.limbs) * (0.65 + 0.35 * frog.stamina / 100) *
+    Math.min(1, g.activity * 0.65 + 0.25);
+  const upkeep = 0.5 * basalEnergyCost(frog);
+  const movingCost = upkeep + 0.045 * pace * pace * g.size;
+  const here = landIndex(frog.x, frog.z);
+  let best: { x: number; z: number } | undefined;
+  let bestRate = 0;
+  function consider(x: number, z: number, distance: number) {
+    const cell = landIndex(x, z);
+    if (distance > 0 && cell === here && best === frog) return;
+    let stock = availableWorms(land[cell]);
+    if (stock <= FROG_MIN_FORAGE) return;
+    const travel = distance / Math.max(0.01, pace);
+    const fare = travel * movingCost;
+    if (fare >= frog.energy) return;
+    // Current diggers share this finite stock. Exclude the frog's own bite.
+    const mouths = 1 + Math.max(0, (diggers.get(cell) ?? 0) -
+      Number(cell === here && frog.state === "Foraging worms"));
+    let harvest = 0;
+    for (let second = 0; second < 4 && stock > FROG_MIN_FORAGE; second++) {
+      const bite = Math.min(stock / mouths, wormBite(stock, FROG_WORM_EFFORT));
+      harvest += bite;
+      stock -= bite * mouths;
+    }
+    const rate = (harvest * WORM_NUTRITION - fare) / (travel + 4);
+    if (rate <= bestRate || (distance > 0 && rate <= upkeep) || depthAt(x, z) >= FROG_WORM_DEPTH) return;
+    bestRate = rate;
+    best = distance === 0 ? frog : { x, z };
+  }
+  consider(frog.x, frog.z, 0);
+  if (bestRate >= maximumWormEnergyPerSecond) return best;
+  for (const { dx, dz, distance } of shoreSearch) {
+    if (distance > 8 && !searchFarther) break;
+    const x = frog.x + dx, z = frog.z + dz;
+    if (x * x + z * z >= WORLD_RADIUS * WORLD_RADIUS) continue;
+    consider(x, z, distance);
   }
   return best;
 }
