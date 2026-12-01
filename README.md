@@ -37,6 +37,8 @@ The same option samples cover along loaded workers’ return trips and records f
 
 The [ant cover and froglet meal study](docs/ant-cover-and-froglet-meals.md) compares day-ten survival, food delivered to each hill and what frogs actually ate after crossing the waterline.
 
+The [adult frog and queen ant replays](docs/frog-foraging-and-queen-returns.md) track how often a worm search ends in a meal, how much energy frogs gain from worms and how often a living queen is close enough to lay.
+
 To compare an island with and without its founder mice, run `npm run study:mouse-food -- --seeds 42 --seconds 1800`. By default each pair stops when a mouse population that reached 100 has fallen by half after day two. Use `--no-early-stop` to run the full duration. The [mouse food-web study](docs/mouse-food-web.md) includes seed crops, predators and ten-day species counts.
 
 ## Code
