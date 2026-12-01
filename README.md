@@ -31,6 +31,8 @@ Run `npm run diagnose:equilibrium -- --seed 42 --seconds 300` to watch five simu
 
 For a ten-day trial run `npm run diagnose:equilibrium -- --seed 42 --days 10 --progress`. The default ten snapshots after the starting census give a daily population history. The report also counts how many young born in the first five days reached breeding age, which predators made the kills, and the last recorded food of animals that starved.
 
+Add `--foraging` to count food deposited per ant delivery, including deliveries consumed in the same tick. It also samples hungry adult frogs every two simulated seconds. For frogs that starve, the report records nearby worm patches, insects within tongue range, and the time since the last recorded meal. A nearby insect can still escape or be concealed.
+
 ## Code
 
 - `src/sim.ts`: world state and simulation coordination.

@@ -12,6 +12,7 @@ import { World, SPECIES, canReproduce, lifeStage } from "../src/sim.ts";
 import { DAY_LENGTH } from "../src/ecology.ts";
 import { decodeSave } from "../src/save.ts";
 import { unpackSave } from "../src/save-codec.ts";
+import { observeForaging } from "./foraging-diagnostics.mjs";
 
 const PREFIX = "evolutio.z1:";
 const STAGES = ["Baby", "Juvenile", "Adult", "Elder"];
@@ -31,6 +32,7 @@ Options:
   --dt N               Simulation step in seconds (default: 0.1)
   --sample-every N     History interval in simulated seconds (default: seconds / 10)
   --progress           Print population at each history sample during the run
+  --foraging           Measure ant deposits and food near adult frogs before starvation
   --output PATH        JSON output path (default: a new directory under the OS temp dir)
   --allow-non-natural  Diagnose a save even when natural mating is disabled
   --help               Show this help
@@ -54,7 +56,11 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--help") usage();
-    if (arg === "--allow-non-natural" || arg === "--progress") {
+    if (
+      arg === "--allow-non-natural" ||
+      arg === "--progress" ||
+      arg === "--foraging"
+    ) {
       flags.add(arg);
       continue;
     }
@@ -100,6 +106,7 @@ function parseArgs(argv) {
     sampleEvery: number("--sample-every", Math.max(1, seconds / 10 || 1), 0),
     output: values["--output"],
     progress: flags.has("--progress"),
+    foraging: flags.has("--foraging"),
     allowNonNatural: flags.has("--allow-non-natural"),
   };
 }
@@ -374,8 +381,10 @@ const animalsById = () => new Map(world.animals.map((a) => [a.id, a]));
 const eggsById = () => new Map(world.eggs.map((e) => [e.embryo.id, e]));
 let previousAnimals = animalsById();
 let previousEggs = eggsById();
+const foraging = options.foraging ? observeForaging(world) : undefined;
 const started = performance.now();
 for (let tick = 0; tick < ticks; tick++) {
+  foraging?.beforeStep();
   world.step(Math.min(options.dt, options.seconds - tick * options.dt));
   const nextAnimals = animalsById();
   const nextEggs = eggsById();
@@ -408,6 +417,7 @@ for (let tick = 0; tick < ticks; tick++) {
   }
   for (const animal of previousAnimals.values()) {
     if (nextAnimals.has(animal.id)) continue;
+    foraging?.onDeath(animal);
     const item = lifecycleWork[animal.species];
     if (!item) continue;
     const cause = animal.deathCause ?? "unknown";
@@ -534,6 +544,7 @@ const result = {
   baseline,
   final,
   delta: reportDelta(baseline, final, options.species, lifecycle),
+  foraging: foraging?.results,
   history,
 };
 
