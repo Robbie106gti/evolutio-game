@@ -36,6 +36,12 @@ assert(
   "Species do not attack arbitrary neighbours",
 );
 const spider = { ...animal("spider"), age: 100 };
+const hatchlingSnake = { ...animal("snake"), age: 0, genes: { ...animal("snake").genes, size: 1 } };
+const standardMouse = { ...animal("mouse"), age: 100, altitude: 0, genes: { ...animal("mouse").genes, size: 1 } };
+assert(!canHunt(hatchlingSnake, standardMouse) &&
+  canHunt(hatchlingSnake, { ...standardMouse, age: 0 }) &&
+  canHunt({ ...hatchlingSnake, age: 100 }, standardMouse),
+  "Growing snakes can take larger mice as their own bodies grow");
 spider.genes = { ...spider.genes, size: 1 };
 for (const species of ["mouse", "bird"] as const) {
   const prey = { ...animal(species), age: 0, altitude: 0 };

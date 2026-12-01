@@ -16,6 +16,8 @@ export type Food = Species | PlantKind | SeedFood | "worms" | "mushrooms" | "pon
 export type FoodTotals = Partial<Record<Species, Partial<Record<Food, number>>>>;
 export type TreeBrowseDamage = Partial<Record<Species, number>>;
 export const ANIMAL_ENERGY_CAPACITY = 140;
+export const NEWBORN_ENERGY = 24;
+export const SNAKE_EGG_ENERGY = 16;
 
 // Fraction of ordinary maintenance paid between meals. Locomotion is charged separately.
 export function maintenanceRate(species: Species) {

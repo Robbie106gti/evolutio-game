@@ -1,5 +1,6 @@
 import { canReproduce, maturityAge } from "./biology.ts";
 import { hasBreedingHealth } from "./animal-disease.ts";
+import { NEWBORN_ENERGY } from "./food-energy.ts";
 import type { Animal, Genes, Species } from "./model.ts";
 import { treeRestSite } from "./resting.ts";
 import { isFlyingInsect, isInsect, SPECIES } from "./species.ts";
@@ -181,6 +182,7 @@ export function stepReproduction(
     }
     const mate = parents?.get(state.mate!);
     const eggs = usesMate(a.species) && modes[a.species] === "eggs";
+    let deliveryCost = broodInstallment(a);
     if (mate && eggs && !world.layClutch(a,
       // Smaller fish broods spread recruitment over more spawning cycles.
       a.species === "fish" ? 3 :
@@ -196,8 +198,15 @@ export function stepReproduction(
         `${a.species[0].toUpperCase()}${a.species.slice(1)} #${a.id} laid eggs with parent #${mate.id}`,
       );
     } else {
-      const count =
+      let count =
         (a.species === "mouse" ? 2 : 1) + Number(world.random() < 0.4);
+      if (a.species === "mouse") {
+        // The mating installment has already been paid. Supply the balance
+        // for each pup, keeping at least one installment for the mother.
+        const prepaid = deliveryCost;
+        count = Math.min(count, Math.floor(a.energy / NEWBORN_ENERGY));
+        deliveryCost = Math.max(prepaid, count * NEWBORN_ENERGY - prepaid);
+      }
       for (let i = 0; i < count; i++)
         world.addAnimal(a.kind, a, undefined, false, { mate });
       world.births += count;
@@ -206,7 +215,7 @@ export function stepReproduction(
       );
     }
     // Pay the remaining reproductive investment only when young are delivered.
-    a.energy -= broodInstallment(a);
+    a.energy -= deliveryCost;
     if (a.species !== "bug")
       a.cooldown = isFlyingInsect(a.species) ? 12 : a.species === "ant" ? 24 : a.species === "mouse" ? MOUSE_BIRTH_RECOVERY : 60;
   }

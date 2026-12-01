@@ -1,7 +1,7 @@
 import { markTrail, nextTrailPoint } from "./ant-trails.ts";
 import { crabShoreTarget, turnFromBank } from "./shore-movement.ts";
 import { recordApproach, recordBugStep } from "./bug-routes.ts";
-import { ANIMAL_ENERGY_CAPACITY, browseValue, antCropAvailable, antTripValue, gatherAntCrop, worthBrowsing, growSeedFood, growPlantLiquid, harvestPlant, ingestPlantFood, ingest, eggYield, maintenanceRate, mealYield, SEED_FOOD, type FoodTotals, type TreeBrowseDamage } from "./food-energy.ts";
+import { ANIMAL_ENERGY_CAPACITY, NEWBORN_ENERGY, SNAKE_EGG_ENERGY, browseValue, antCropAvailable, antTripValue, gatherAntCrop, worthBrowsing, growSeedFood, growPlantLiquid, harvestPlant, ingestPlantFood, ingest, eggYield, maintenanceRate, mealYield, SEED_FOOD, type FoodTotals, type TreeBrowseDamage } from "./food-energy.ts";
 import { pondFoodQuery } from "./pond-food.ts";
 import { canGrowCactus } from "./cactus-habitat.ts";
 import { disperseSeed, storeDormantSeed, collectSeed, dropSeed } from "./seed-dispersal.ts";
@@ -590,7 +590,7 @@ export class World {
       distance: 0,
       ...p,
       angle: this.range(0, 6.28),
-      energy: parent ? 24 : 80,
+      energy: parent ? NEWBORN_ENERGY : 80,
       age: 0,
       generation: parent
         ? Math.max(parent.generation, mate?.generation ?? 0) + 1
@@ -808,10 +808,15 @@ export class World {
       a.species === "ant" && a.home === parent.home && a.id !== parent.id &&
       a.energy > 0 && a.age >= maturityAge(a)).length : 0;
     const workerBonus = 3 * clamp(workers - 4, 0, 10);
-    const laid = Math.min(profile.clutchSize + workerBonus, available);
+    // The caller pays the basic clutch investment after successful laying.
+    // A snake also funds each egg up front and keeps energy for herself and digging.
+    const nestCost = 4;
+    const snakeCapacity = Math.floor((parent.energy - nestCost - 16) / SNAKE_EGG_ENERGY);
+    const laid = Math.min(profile.clutchSize + workerBonus, available, species === "snake" ? snakeCapacity : Infinity);
     if (laid <= 0) return 0;
     // Early losses take their share with them. Surviving embryos do not inherit it.
-    const yolkEnergy = (investment === "pantry" ? laid * 0.5 : investment) / laid;
+    const yolkEnergy = species === "snake" ? SNAKE_EGG_ENERGY :
+      (investment === "pantry" ? laid * 0.5 : investment) / laid;
     let developing = laid;
     if (parent.species === "frog" || isInsect(parent.species) || parent.species === "spider") {
       // Sample early egg losses in bulk. Geometric gaps give the same binomial
@@ -931,6 +936,7 @@ export class World {
         }
       }
       if (parent.species === "snake") {
+        embryo.energy = yolkEnergy;
         const rock = ROCKS.find(
           (r) =>
             Math.hypot(r.x - parent.x, r.z - parent.z) < parent.genes.sense &&
@@ -984,7 +990,8 @@ export class World {
       parent.cooldown = recovery + clamp(4 * (localEggs - 8), 0, 108);
     }
     if (species === "snake") {
-      parent.energy -= 4;
+      const basicInvestment = typeof investment === "number" ? investment : 0;
+      parent.energy -= nestCost + Math.max(0, laid * yolkEnergy - basicInvestment);
       parent.nesting = 8 / parent.genes.digging;
     }
     return laid;
@@ -1726,7 +1733,7 @@ export class World {
           !!target &&
           (target.energy <= ("genes" in target ? 0 : 2) ||
             ("genes" in target && (shelteredInAntHill(target) || ((a.species === "frog" || a.species === "spider" || a.species === "scorpion" || a.species === "crocodile" ||
-              ((a.species === "snake" || a.species === "bird") && target.species === "frog") ||
+              a.species === "snake" || (a.species === "bird" && target.species === "frog") ||
               target.species === "crocodile" || target.species === "turtle") && !canReachPrey(a, target)))) ||
             (!("genes" in target) && !(worker ? antCropAvailable(target) : worthBrowsing(target, a.energy, a.species))));
         const urgentFood =
@@ -3650,7 +3657,7 @@ export class World {
           target &&
           (pursued ? Math.hypot(pursued.x - a.x, pursued.z - a.z) : distance) < reach &&
           (!("genes" in target) || (!shelteredInAntHill(target) && ((a.species !== "frog" && a.species !== "scorpion" &&
-            !((a.species === "snake" || a.species === "bird") && target.species === "frog") &&
+            a.species !== "snake" && !(a.species === "bird" && target.species === "frog") &&
             target.species !== "turtle") || canReachPrey(a, target)))) &&
           (a.species !== "scorpion" || (strike && a.age >= (a.nextStingAge ?? 0))) &&
           (!("genes" in target) || !target.webOwnerId || target.webOwnerId === a.id || (target.webHeldUntilAge ?? 0) <= target.age)

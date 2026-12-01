@@ -23,7 +23,7 @@ export const canHunt = (predator: Animal, prey: Animal) => {
   if (predator.species === "scorpion" &&
       (smallVertebrate || prey.species === "frog" || prey.species === "snake" || prey.species === "crab"))
     return grownBodySize(prey) <= grownBodySize(predator) * 1.3;
-  if (predator.species === "snake" && prey.species === "frog")
+  if (predator.species === "snake" && (prey.species === "frog" || prey.species === "mouse"))
     return grownBodySize(prey) <= grownBodySize(predator);
   if (prey.species === "turtle") {
     if (!SPECIES[predator.species].prey.includes("turtle")) return false;

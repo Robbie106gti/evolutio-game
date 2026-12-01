@@ -153,6 +153,9 @@ crowded.animals = crowded.animals.slice(0, 2);
 stepReproduction(crowded, dry);
 check(crowdedMother.reproductive?.mate, "A well-fed mouse can breed once the patch clears");
 assert.ok(pups.length >= 2 && pups.length <= 3);
+assert.equal(125 - loaded.animals.find(a => a.id === mother.id)!.energy,
+  pups.reduce((total, pup) => total + pup.energy, 0),
+  "A satiated mouse funds every newborn including the installment paid at pairing");
 assert.equal(pups.length, loaded.births);
 assert.ok(
   pups.every(
@@ -169,6 +172,32 @@ assert.equal(
 );
 
 const snakes = island();
+const foodShortage = island();
+const leanMouse = adult(foodShortage, "mouse", "female");
+adult(foodShortage, "mouse", "male", 5);
+stepReproduction(foodShortage, dry);
+foodShortage.time = leanMouse.reproductive!.due!;
+leanMouse.energy = 32;
+stepReproduction(foodShortage, dry);
+assert.equal(foodShortage.births, 1, "A mother on a depleted food patch can fund a smaller litter");
+assert.equal(leanMouse.energy, 16, "Delivery leaves the mother reserves");
+
+for (const energy of [50, 125]) {
+  const islandWithPair = island();
+  const layer = adult(islandWithPair, "snake", "female", -30);
+  adult(islandWithPair, "snake", "male", -29);
+  stepReproduction(islandWithPair, dry);
+  islandWithPair.time = layer.reproductive!.due!;
+  layer.energy = energy;
+  stepReproduction(islandWithPair, dry);
+  const clutch = islandWithPair.eggs;
+  const yolk = clutch.reduce((total, egg) => total + egg.yolkEnergy!, 0);
+  assert.equal(clutch.length, energy === 50 ? 1 : SPECIES.snake.clutchSize,
+    "Snake clutch size follows maternal reserves");
+  assert.equal(energy - layer.energy, yolk + 4, "Each egg and the nest are paid for at laying");
+  assert.ok(clutch.every(egg => egg.embryo.energy === egg.yolkEnergy));
+}
+
 const snake = adult(snakes, "snake", "female");
 stepReproduction(snakes, dry);
 snakes.time = 49;
