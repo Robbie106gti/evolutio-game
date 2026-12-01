@@ -15,6 +15,41 @@ export function observeForaging(world, options = {}) {
   const watched = new WeakSet();
   const deliveries = {};
   const lastCheck = new Map();
+  const queenResidence = {
+    sampleIntervalSeconds: 0.5,
+    layingRadius: 0.85,
+    assignedHillSamples: 0,
+    livingAssignedQueenSamples: 0,
+    insideLayingRadiusSamples: 0,
+    missingAssignedQueenSamples: 0,
+    uniqueAssignedQueens: 0,
+    fractionInsideWhileLiving: null,
+    fractionInsideAssignedSamples: null,
+  };
+  const assignedQueens = new Set();
+  let nextQueenSample = world.time;
+  const wormEpisodes = new Map();
+  let stepAdults = [];
+  let stepStartedAt = world.time;
+  const adultFrogWormAcquisition = {
+    definition:
+      "An episode begins on observed adult state 'Seeking worms' and succeeds only after a positive worms entry delta in that frog's rolling meal journal.",
+    episodesStarted: 0,
+    episodesWithActualBite: 0,
+    episodesCensoredAtEnd: 0,
+    biteSteps: 0,
+    frogsWithActualBite: 0,
+    wormEnergy: 0,
+    adultFrogSeconds: 0,
+    seekingOrForagingSeconds: 0,
+    secondsToFirstBite: [],
+    firstBiteEnergies: [],
+    bitesWithoutObservedSeek: 0,
+    episodeSuccessFraction: null,
+    wormEnergyPerAdultFrogSecond: null,
+    wormEnergyPerSeekingOrForagingSecond: null,
+  };
+  const frogsWithBite = new Set();
   const frogs = {
     starvedAdults: 0,
     sampled: 0,
@@ -27,8 +62,48 @@ export function observeForaging(world, options = {}) {
     states: {},
   };
   let nextCheck = world.time;
-  function beforeStep() {
+  const startWormEpisode = (frog, at) => {
+    if (wormEpisodes.has(frog.id)) return;
+    wormEpisodes.set(frog.id, { startedAt: at, bit: false });
+    adultFrogWormAcquisition.episodesStarted++;
+  };
+  function beforeStep(animals) {
     antRoutes.beforeStep();
+    if (world.time + 1e-8 >= nextQueenSample) {
+      nextQueenSample = world.time + queenResidence.sampleIntervalSeconds;
+      for (const hill of world.dens) {
+        if (!hill.pantry || hill.queen === undefined) continue;
+        queenResidence.assignedHillSamples++;
+        assignedQueens.add(hill.queen);
+        const queen = animals.get(hill.queen);
+        if (!queen || queen.energy <= 0) {
+          queenResidence.missingAssignedQueenSamples++;
+          continue;
+        }
+        queenResidence.livingAssignedQueenSamples++;
+        if (Math.hypot(queen.x - hill.x, queen.z - hill.z) <= 0.85)
+          queenResidence.insideLayingRadiusSamples++;
+      }
+    }
+    stepStartedAt = world.time;
+    stepAdults = world.animals
+      .filter(
+        (frog) =>
+          frog.species === "frog" &&
+          frog.energy > 0 &&
+          frog.age >= maturityAge(frog),
+      )
+      .map((frog) => ({
+        frog,
+        state: frog.state,
+        wormEntries: new Map(
+          (frog.recentMeals ?? [])
+            .filter((meal) => meal.food === "worms")
+            .map((meal) => [meal, meal.energy]),
+        ),
+      }));
+    for (const { frog, state } of stepAdults)
+      if (state === "Seeking worms") startWormEpisode(frog, world.time);
     for (const hill of world.dens) {
       if (!hill.pantry || watched.has(hill.pantry)) continue;
       const pantry = new Proxy(hill.pantry, {
@@ -83,7 +158,51 @@ export function observeForaging(world, options = {}) {
       });
     }
   }
-  function afterStep(previousEggs) {
+  function afterStep(previousEggs, living) {
+    const dt = Math.max(0, world.time - stepStartedAt);
+    for (const sample of stepAdults) {
+      adultFrogWormAcquisition.adultFrogSeconds += dt;
+      if (sample.state === "Seeking worms" || sample.state === "Foraging worms")
+        adultFrogWormAcquisition.seekingOrForagingSeconds += dt;
+      let gained = 0;
+      for (const meal of sample.frog.recentMeals ?? []) {
+        if (meal.food !== "worms") continue;
+        gained += Math.max(
+          0,
+          meal.energy - (sample.wormEntries.get(meal) ?? 0),
+        );
+      }
+      if (gained > 1e-9) {
+        adultFrogWormAcquisition.biteSteps++;
+        adultFrogWormAcquisition.wormEnergy += gained;
+        frogsWithBite.add(sample.frog.id);
+        const episode = wormEpisodes.get(sample.frog.id);
+        if (episode && !episode.bit) {
+          episode.bit = true;
+          adultFrogWormAcquisition.episodesWithActualBite++;
+          adultFrogWormAcquisition.secondsToFirstBite.push(
+            world.time - episode.startedAt,
+          );
+          adultFrogWormAcquisition.firstBiteEnergies.push(gained);
+        } else if (!episode)
+          adultFrogWormAcquisition.bitesWithoutObservedSeek++;
+      }
+    }
+    for (const [id] of wormEpisodes) {
+      const frog = living.get(id);
+      if (
+        !frog ||
+        (frog.state !== "Seeking worms" && frog.state !== "Foraging worms")
+      )
+        wormEpisodes.delete(id);
+    }
+    for (const frog of living.values())
+      if (
+        frog.species === "frog" &&
+        frog.age >= maturityAge(frog) &&
+        frog.state === "Seeking worms"
+      )
+        startWormEpisode(frog, world.time);
     froglets.afterStep(previousEggs);
   }
   function onDeath(animal) {
@@ -109,6 +228,34 @@ export function observeForaging(world, options = {}) {
   }
   function finalize() {
     froglets.finalize();
+    queenResidence.uniqueAssignedQueens = assignedQueens.size;
+    queenResidence.fractionInsideWhileLiving =
+      queenResidence.livingAssignedQueenSamples > 0
+        ? queenResidence.insideLayingRadiusSamples /
+          queenResidence.livingAssignedQueenSamples
+        : null;
+    queenResidence.fractionInsideAssignedSamples =
+      queenResidence.assignedHillSamples > 0
+        ? queenResidence.insideLayingRadiusSamples /
+          queenResidence.assignedHillSamples
+        : null;
+    adultFrogWormAcquisition.episodesCensoredAtEnd = wormEpisodes.size;
+    adultFrogWormAcquisition.frogsWithActualBite = frogsWithBite.size;
+    adultFrogWormAcquisition.episodeSuccessFraction =
+      adultFrogWormAcquisition.episodesStarted > 0
+        ? adultFrogWormAcquisition.episodesWithActualBite /
+          adultFrogWormAcquisition.episodesStarted
+        : null;
+    adultFrogWormAcquisition.wormEnergyPerAdultFrogSecond =
+      adultFrogWormAcquisition.adultFrogSeconds > 0
+        ? adultFrogWormAcquisition.wormEnergy /
+          adultFrogWormAcquisition.adultFrogSeconds
+        : null;
+    adultFrogWormAcquisition.wormEnergyPerSeekingOrForagingSecond =
+      adultFrogWormAcquisition.seekingOrForagingSeconds > 0
+        ? adultFrogWormAcquisition.wormEnergy /
+          adultFrogWormAcquisition.seekingOrForagingSeconds
+        : null;
   }
   return {
     beforeStep,
@@ -120,6 +267,8 @@ export function observeForaging(world, options = {}) {
       antRoutes: antRoutes.results,
       frogs,
       froglets: froglets.results,
+      queenResidence,
+      adultFrogWormAcquisition,
     },
   };
 }

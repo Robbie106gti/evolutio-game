@@ -32,7 +32,7 @@ Options:
   --dt N               Simulation step in seconds (default: 0.1)
   --sample-every N     History interval in simulated seconds (default: seconds / 10)
   --progress           Print population at each history sample during the run
-  --foraging           Track ant deliveries, cover, froglet meals and adult frogs' food access
+  --foraging           Track ant deliveries and queens, froglet meals and adult frogs' worm intake
   --froglet-follow N   Observe each emerged froglet for N seconds (default: 60)
   --froglet-limit N    Maximum detailed froglet records (default: 1000)
   --output PATH        JSON output path (default: a new directory under the OS temp dir)
@@ -397,10 +397,10 @@ const foraging = options.foraging
   : undefined;
 const started = performance.now();
 for (let tick = 0; tick < ticks; tick++) {
-  foraging?.beforeStep();
+  foraging?.beforeStep(previousAnimals);
   world.step(Math.min(options.dt, options.seconds - tick * options.dt));
-  foraging?.afterStep(previousEggs);
   const nextAnimals = animalsById();
+  foraging?.afterStep(previousEggs, nextAnimals);
   const nextEggs = eggsById();
   for (const animal of world.animals) {
     if (previousAnimals.has(animal.id)) continue;
