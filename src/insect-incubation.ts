@@ -21,7 +21,12 @@ export function nurseryFood(stage: Larva, x: number, z: number, depth: number,
   land: LandCell[] | undefined, ponds: Pond[], foodAt: AlgaeQuery): FoodPatch | undefined {
   const cell = land?.[landIndex(x, z)];
   if (stage === "fly") return cell;
-  if (stage === "frog") return depth > 0.1 ? foodAt(x, z, "algae") : undefined;
+  if (stage === "frog") {
+    if (depth <= 0.1) return;
+    // In the littoral zone tadpoles can also graze settled organic matter.
+    // Other ponds and dry banks never contribute to the local food budget.
+    return foodAt(x, z, "algae") ?? (depth <= 0.85 ? cell : undefined);
+  }
   if (!shallowWater(depth)) return;
   const standing = surfaceDepth(land, x, z) >= 0.025 ||
     ponds.some(p => Math.hypot(x - p.x, z - p.z) < p.radius * Math.sqrt(p.water) * 1.15);
@@ -35,7 +40,7 @@ export function foodRemaining(patch: FoodPatch | undefined) {
 }
 
 export function feedLarva(stage: Larva, egg: Egg, dt: number, patch: FoodPatch | undefined) {
-  const demand = dt * (stage === "fly" ? 0.0012 : stage === "mosquito" ? 0.001 : 0.0015);
+  const demand = dt * (stage === "fly" ? 0.0012 : stage === "mosquito" ? 0.001 : 0.00035);
   const amount = Math.min(demand, Math.max(0, foodRemaining(patch)));
   if (patch && amount) {
     if ("litter" in patch) patch.litter -= amount;

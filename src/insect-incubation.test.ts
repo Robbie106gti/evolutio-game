@@ -95,6 +95,8 @@ check(flyIsland.layClutch(fly, 6) === 6 && flyIsland.eggs.length === 6 &&
       insectEggCanDevelop("fly", 16, 0, moisture, litter);
   }),
   "Flies place their eggs in nearby moist litter when their current location is dry");
+check(flyIsland.eggs.some(egg => egg.buried && egg.concealment > 0),
+  "Litter can shelter part of a fly brood from surface-feeding birds");
 
 for (const species of ["bug", "fly", "mosquito"] as const) {
   const world = new World(39);
@@ -219,10 +221,18 @@ wetland.animals = [];
 const tadpole = wetland.eggs[0];
 tadpole.age = tadpole.duration / 2;
 for (const pond of wetland.ponds) pond.algae = 0;
+const shoreFood = wetland.weather.land![landIndex(tadpole.embryo.x, tadpole.embryo.z)];
+shoreFood.litter = 0;
 const waitingAge = tadpole.age;
 wetland.step(0.1);
-check(tadpole.age === waitingAge, "Tadpoles wait when their water has no algae");
+check(tadpole.age === waitingAge, "Tadpoles wait when their patch runs out of algae and litter");
 for (const pond of wetland.ponds) pond.algae = 0.2;
 wetland.step(0.1);
 check(tadpole.age > waitingAge && wetland.ponds.filter(p => p.algae! < 0.2).length === 1,
   "A developing tadpole grazes a single reachable algae stock");
+for (const pond of wetland.ponds) pond.algae = 0;
+shoreFood.litter = 0.1;
+const grazingAge = tadpole.age;
+wetland.step(0.1);
+check(tadpole.age > grazingAge && shoreFood.litter < 0.1,
+  "Tadpoles can keep growing on finite litter in their shallow-water patch");

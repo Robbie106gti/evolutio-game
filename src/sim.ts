@@ -816,7 +816,7 @@ export class World {
       // Sample early egg losses in bulk. Geometric gaps give the same binomial
       // outcome as one trial per egg, with work proportional to survivors.
       const frog = parent.species === "frog";
-      const site = shoreSites?.pond ?? insectSites?.nearest ?? parent;
+      const site = nurseries?.nearest ?? parent;
       const quality = frog
         ? Math.min(1, waterDepth(this.ponds, site.x, site.z, this.weather.land))
         : landAt(this.weather.land, site.x, site.z).moisture;
@@ -836,7 +836,8 @@ export class World {
       for (const egg of this.eggs)
         if (egg.embryo.species === parent.species && nearby(egg.embryo)) competitors += 0.5;
       // Count food available to this life stage. Adult prey cannot feed tadpoles.
-      if (frog) food = (shoreSites?.pond.algae ?? 0) * 100;
+      if (frog) food = ((shoreSites?.pond.algae ?? 0) +
+        (this.weather.land?.[landIndex(site.x, site.z)].litter ?? 0)) * 100;
       else if (species === "fly" || species === "mosquito") {
         const depthAt = createWaterQuery(this.ponds, this.weather.land);
         const patch = nurseryFood(species, site.x, site.z, depthAt(site.x, site.z),
@@ -907,6 +908,15 @@ export class World {
       }
       let concealment = 0,
         buried = false;
+      if (species === "fly" && insectSites) {
+        const litter = this.weather.land?.[landIndex(embryo.x, embryo.z)].litter ?? 0;
+        if (litter >= 0.035) {
+          // Some eggs lie inside the feeding substrate. The rest are on its
+          // surface, where birds can still discover them at close range.
+          concealment = 0.35 + 0.4 * Math.min(1, litter);
+          buried = this.random() < concealment;
+        }
+      }
       if (turtleSite) {
         buried = true;
         concealment = 0.65;
@@ -1387,7 +1397,16 @@ export class World {
     const shelteredInAntHill = (prey: Animal) => {
       if (prey.species !== "ant") return false;
       const hill = denById.get(prey.home);
-      return !!hill?.pantry && hill.progress >= 1 && Math.hypot(prey.x-hill.x, prey.z-hill.z) <= 1;
+      if (!hill?.pantry || hill.progress < 1) return false;
+      const distance = Math.hypot(prey.x - hill.x, prey.z - hill.z);
+      if (distance <= 1) return true;
+      if (distance > 2.5) return false;
+      // Workers at a busy entrance can cover the last stretch for nestmates.
+      // A lone forager away from the opening is still exposed.
+      return !!animalGrid.findNear(prey.x, prey.z, 1.5, other =>
+        other.id !== prey.id && other.species === "ant" && other.home === prey.home &&
+        other.energy > 0 && other.age >= maturityAge(other) &&
+        Math.hypot(other.x - prey.x, other.z - prey.z) <= 1.5);
     };
     const canReachPrey = (predator: Animal, prey: Animal) =>
       !shelteredInAntHill(prey) && canHuntAt(predator, prey, depthAt);
@@ -2104,7 +2123,9 @@ export class World {
           let selected: Animal | undefined;
           for (const embryo of insectEggGrid.near(a.x, a.z, nearest)) {
             const d = Math.hypot(embryo.x - a.x, embryo.z - a.z);
-            if (d > nearest || eggByEmbryo.get(embryo.id)!.health <= 0 ||
+            const egg = eggByEmbryo.get(embryo.id)!;
+            if (d > nearest || egg.health <= 0 ||
+                Math.hypot(d, a.altitude - embryo.altitude) * egg.concealment > 0.65 ||
                 depthAt(embryo.x, embryo.z) > embryo.altitude + 0.2) continue;
             nearest = d;
             selected = embryo;
@@ -2657,7 +2678,7 @@ export class World {
           need = hill;
           needState = "Returning home";
           target = undefined;
-          stationary = shelteredInAntHill(a);
+          stationary = Math.hypot(a.x - hill.x, a.z - hill.z) <= 1;
         }
         if (
           target &&

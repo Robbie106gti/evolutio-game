@@ -46,7 +46,7 @@ export const APP_SHELL = `
 <thead><tr><th scope="col">Species</th><th scope="col">Laid</th><th scope="col">Developing</th><th scope="col">Waiting</th><th scope="col">Larvae</th></tr></thead>
 <tbody id="egg-rows"></tbody>
 </table>
-<p class="egg-note">Larvae are included in the live counts. Tadpoles graze algae, fly larvae feed in damp litter and mosquito larvae feed in standing water. Broods wait when food or conditions are poor. Laid includes eggs lost before hatching.</p>
+<p class="egg-note">Larvae are included in the live counts. Tadpoles graze algae and shallow-water litter, fly larvae feed in damp litter and mosquito larvae feed in standing water. Broods wait when food or conditions are poor. Laid includes eggs lost before hatching.</p>
 </details>
 <details class="journal-section" id="tree-browse-journal"><summary>Tree browsing by species</summary>
 <table class="egg-table">
