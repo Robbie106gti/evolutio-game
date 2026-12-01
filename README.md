@@ -25,6 +25,10 @@ Use Save island and Export backup. Saves belong to the browser and site address:
 
 This is a stylized simulation, not a scientific model. New islands use two-parent natural reproduction for all eleven animal species, with species-specific clutch sizes, maturation and reproductive lifespans. Mice and foxes can spar; mammals raise litters and birds return to their nest before laying. Reproduction requires energy investment and recovery time, with smaller, less frequent carnivore litters. Isolated female snakes can lay clone eggs, and a group of fish without a male can see a female change sex. Incubation warmth can affect hatchling sex in turtles. These are gameplay rules inspired by particular species. Existing islands keep their original rules until you choose Enable natural reproduction in the journal. Mouse ecological lineages are not proven separate species. Ancestry archives have bounded retention and label historical gaps. Dormant seeds can disperse from flooded parent locations onto suitable ground; bounded seed storage preserves room for slower-growing trees and bushes. Fungi and worms are patch resources. Bug eggs can wait for warm, moist ground. Fly eggs need moist litter and can develop through mild nights. Mosquito eggs develop in warm, shallow water. Crowded egg patches develop more slowly, and eggs in poor conditions gradually lose viability. Crowded mouse colonies need better-fed mothers before litters can start. Resource availability and survival pressures govern populations; dense worlds can still be expensive.
 
+## Replaying an island
+
+Run `npm run diagnose:equilibrium -- --seed 42 --seconds 300` to watch five simulated minutes of natural reproduction in a fresh sandbox. Use `--save path/to/island.json` in place of the seed to replay an exported island. The JSON report records each species’ living brood, meals, deaths, and how many animals born during the replay later produced young of their own. Each run writes a separate report to the temporary directory by default.
+
 ## Code
 
 - `src/sim.ts`: world state and simulation coordination.
