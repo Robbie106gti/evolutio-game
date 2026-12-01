@@ -208,3 +208,21 @@ check(eggSummary(single).some(r => r.species === "fly" && r.larvae === 1 && r.wa
   "The journal distinguishes a waiting larva");
 larva.age = larva.duration * 0.8;
 check(!larvalStage(larva), "A fly pupa finishes on its reserves");
+
+const wetland = new World(39);
+wetland.animals = [];
+wetland.plants = [];
+wetland.random = () => 0;
+const frog = wetland.addAnimal("hunter", undefined, "frog");
+wetland.layClutch(frog, 1);
+wetland.animals = [];
+const tadpole = wetland.eggs[0];
+tadpole.age = tadpole.duration / 2;
+for (const pond of wetland.ponds) pond.algae = 0;
+const waitingAge = tadpole.age;
+wetland.step(0.1);
+check(tadpole.age === waitingAge, "Tadpoles wait when their water has no algae");
+for (const pond of wetland.ponds) pond.algae = 0.2;
+wetland.step(0.1);
+check(tadpole.age > waitingAge && wetland.ponds.filter(p => p.algae! < 0.2).length === 1,
+  "A developing tadpole grazes a single reachable algae stock");

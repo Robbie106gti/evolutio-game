@@ -42,4 +42,18 @@ raw.world.eggs[0].buried = false;
 raw.world.eggs[0].concealment = 0;
 const restored = decodeSave(JSON.stringify(raw)).world.eggs[0];
 check(restored.buried && restored.yolkEnergy! > 0, "Earlier saves recover covered, provisioned turtle eggs");
+// Run the same raid at the same covered nest. Only the digging predator gets a meal.
+for (const species of ["crab", "snake", "fox"] as const) {
+  const island = decodeSave(JSON.stringify(raw)).world;
+  const egg = island.eggs[0];
+  const raider = island.addAnimal("hunter", undefined, species);
+  Object.assign(raider, { x: egg.embryo.x, z: egg.embryo.z, altitude: 0, energy: 50, age: 80 });
+  island.animals = [raider];
+  island.time = 0.95;
+  island.random = () => 0.001;
+  island.step(0.1);
+  check(island.eggs.length === (species === "fox" ? 0 : 1), `Buried nest access for ${species}`);
+  check(((island.foodTotals[species]?.eggs ?? 0) > 0) === (species === "fox"),
+    `Only a successful nest raid transfers yolk to ${species}`);
+}
 console.log("Clutch food budgets, dry bank nests and existing-save recovery passed.");
