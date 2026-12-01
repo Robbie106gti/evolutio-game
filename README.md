@@ -29,6 +29,8 @@ This is a stylized simulation, not a scientific model. New islands use two-paren
 
 Run `npm run diagnose:equilibrium -- --seed 42 --seconds 300` to watch five simulated minutes of natural reproduction in a fresh sandbox. Use `--save path/to/island.json` in place of the seed to replay an exported island. The JSON report records each species’ living brood, meals, deaths, and how many animals born during the replay later produced young of their own. Each run writes a separate report to the temporary directory by default.
 
+For a ten-day trial run `npm run diagnose:equilibrium -- --seed 42 --days 10 --progress`. The default ten snapshots after the starting census give a daily population history. The report also counts how many young born in the first five days reached breeding age, which predators made the kills, and the last recorded food of animals that starved.
+
 ## Code
 
 - `src/sim.ts`: world state and simulation coordination.

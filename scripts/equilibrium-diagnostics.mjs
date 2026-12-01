@@ -9,6 +9,7 @@ import { basename, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { World, SPECIES, canReproduce, lifeStage } from "../src/sim.ts";
+import { DAY_LENGTH } from "../src/ecology.ts";
 import { decodeSave } from "../src/save.ts";
 import { unpackSave } from "../src/save-codec.ts";
 
@@ -26,8 +27,10 @@ Options:
   --save PATH          Load a packed, embedded-packed, or JSON island save
   --species LIST       Comma-separated species names (default: every known species)
   --seconds N          Simulated seconds to run (default: 60)
+  --days N             Simulated days to run in place of seconds
   --dt N               Simulation step in seconds (default: 0.1)
   --sample-every N     History interval in simulated seconds (default: seconds / 10)
+  --progress           Print population at each history sample during the run
   --output PATH        JSON output path (default: a new directory under the OS temp dir)
   --allow-non-natural  Diagnose a save even when natural mating is disabled
   --help               Show this help
@@ -43,6 +46,7 @@ function parseArgs(argv) {
     "--save",
     "--species",
     "--seconds",
+    "--days",
     "--dt",
     "--sample-every",
     "--output",
@@ -50,7 +54,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--help") usage();
-    if (arg === "--allow-non-natural") {
+    if (arg === "--allow-non-natural" || arg === "--progress") {
       flags.add(arg);
       continue;
     }
@@ -75,7 +79,11 @@ function parseArgs(argv) {
       );
     return result;
   };
-  const seconds = number("--seconds", 60, 0, true);
+  if (values["--days"] && values["--seconds"])
+    usage("Choose either --days or --seconds");
+  const seconds = values["--days"]
+    ? number("--days", 0, 0, true) * DAY_LENGTH
+    : number("--seconds", 60, 0, true);
   const species = (values["--species"] ?? Object.keys(SPECIES).join(","))
     .split(",")
     .map((item) => item.trim())
@@ -91,6 +99,7 @@ function parseArgs(argv) {
     dt: number("--dt", 0.1, 0),
     sampleEvery: number("--sample-every", Math.max(1, seconds / 10 || 1), 0),
     output: values["--output"],
+    progress: flags.has("--progress"),
     allowNonNatural: flags.has("--allow-non-natural"),
   };
 }
@@ -308,6 +317,7 @@ if (!world.naturalReproduction && !options.allowNonNatural)
 const baseline = snapshot(world, options.species);
 const initialIds = new Set(world.animals.map((animal) => animal.id));
 const bornDuringTrialIds = new Set();
+const earlyBirths = new Set();
 const enteredBreedingAgeIds = new Set();
 const trialLaidEggIds = new Set();
 const baselineEggsLaid = { ...world.eggsLaidBySpecies };
@@ -326,6 +336,9 @@ const lifecycleWork = Object.fromEntries(
       liveBirths: 0,
       eggLosses: 0,
       deathsByCause: {},
+      earlyCohort: { born: 0, reachedBreedingAge: 0 },
+      predators: {},
+      lastFoodBeforeStarvation: {},
       deathsByStage: {},
       breedingParents: {
         primary: new Set(),
@@ -371,6 +384,10 @@ for (let tick = 0; tick < ticks; tick++) {
     bornDuringTrialIds.add(animal.id);
     const item = lifecycleWork[animal.species];
     if (!item) continue;
+    if ((tick + 1) * options.dt <= options.seconds / 2) {
+      earlyBirths.add(animal.id);
+      item.earlyCohort.born++;
+    }
     if (previousEggs.has(animal.id)) {
       item.hatches++;
       if (trialLaidEggIds.has(animal.id))
@@ -395,6 +412,19 @@ for (let tick = 0; tick < ticks; tick++) {
     if (!item) continue;
     const cause = animal.deathCause ?? "unknown";
     item.deathsByCause[cause] = (item.deathsByCause[cause] ?? 0) + 1;
+    if (cause === "predation") {
+      const predator =
+        (
+          previousAnimals.get(animal.killedBy) ??
+          nextAnimals.get(animal.killedBy)
+        )?.species ?? "unidentified";
+      item.predators[predator] = (item.predators[predator] ?? 0) + 1;
+    }
+    if (cause === "starvation") {
+      const food = animal.recentMeals?.at(-1)?.food ?? "no recorded meal";
+      item.lastFoodBeforeStarvation[food] =
+        (item.lastFoodBeforeStarvation[food] ?? 0) + 1;
+    }
     const stage = lifeStage(animal);
     item.deathsByStage[stage] = (item.deathsByStage[stage] ?? 0) + 1;
   }
@@ -411,6 +441,8 @@ for (let tick = 0; tick < ticks; tick++) {
       lifecycleWork[animal.species]
     ) {
       enteredBreedingAgeIds.add(animal.id);
+      if (earlyBirths.has(animal.id))
+        lifecycleWork[animal.species].earlyCohort.reachedBreedingAge++;
       const item = lifecycleWork[animal.species].enteredBreedingAge;
       item.count++;
       item.generations[animal.generation] =
@@ -427,11 +459,14 @@ for (let tick = 0; tick < ticks; tick++) {
   }
   previousAnimals = nextAnimals;
   previousEggs = nextEggs;
-  if ((tick + 1) % sampleTicks === 0 && tick + 1 < ticks)
-    history.push({
-      elapsed: rounded((tick + 1) * options.dt),
-      snapshot: snapshot(world, options.species),
-    });
+  if ((tick + 1) % sampleTicks === 0 && tick + 1 < ticks) {
+    const elapsed = rounded((tick + 1) * options.dt);
+    history.push({ elapsed, snapshot: snapshot(world, options.species) });
+    if (options.progress)
+      console.log(
+        `${elapsed}s · ${world.animals.length} animals · ${world.eggs.length} unhatched`,
+      );
+  }
 }
 const setSummary = (sets) => ({
   primary: sets.primary.size,
@@ -449,6 +484,7 @@ const lifecycle = Object.fromEntries(
       name,
       {
         enteredBreedingAge: item.enteredBreedingAge,
+        earlyCohort: item.earlyCohort,
         eggsLaid:
           (world.eggsLaidBySpecies[name] ?? 0) - (baselineEggsLaid[name] ?? 0),
         observedSurvivingEmbryos: item.observedSurvivingEmbryos,
@@ -456,6 +492,8 @@ const lifecycle = Object.fromEntries(
         liveBirths: item.liveBirths,
         observedEmbryoLosses: item.eggLosses,
         deathsByCause: item.deathsByCause,
+        predators: item.predators,
+        lastFoodBeforeStarvation: item.lastFoodBeforeStarvation,
         deathsByStage: item.deathsByStage,
         breedingParents: setSummary(item.breedingParents),
         successfulParents: setSummary(item.successfulParents),
@@ -468,16 +506,19 @@ const final = snapshot(world, options.species);
 if (options.seconds > 0)
   history.push({ elapsed: options.seconds, snapshot: final });
 const result = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   source,
   configuration: {
     naturalReproduction: world.naturalReproduction,
     species: options.species,
     seconds: options.seconds,
+    simulatedDays: rounded(options.seconds / DAY_LENGTH),
     dt: options.dt,
     sampleEvery: options.sampleEvery,
   },
   uncertainty: {
+    earlyCohort:
+      "Includes free-living young born or hatched during the first half of the trial. Counts those observed reaching breeding age by the end, regardless of subsequent death.",
     stages:
       "Stage counts are exact model-derived point-in-time classifications. They should not be read as stable cohorts from one trial alone.",
     recruitment: `enteredBreedingAge counts a trial-born animal first observed as reproductively eligible. Its transition time is uncertain by at most one step (${options.dt} simulated seconds); animals born and lost between checks cannot enter. breedingParents requires an observed egg or live birth; successfulParents requires an observed live birth or hatch from an egg laid during the trial.`,
