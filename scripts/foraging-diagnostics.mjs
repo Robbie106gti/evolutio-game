@@ -4,10 +4,14 @@ import { createWaterQuery } from "../src/ecology.ts";
 import { FROG_WORM_DEPTH, frogShoreFood } from "../src/frog-nursery.ts";
 import { isInsect } from "../src/species.ts";
 import { landIndex } from "../src/terrain.ts";
+import { observeAntRoutes } from "./ant-route-diagnostics.mjs";
+import { observeFroglets } from "./froglet-diagnostics.mjs";
 
 // Only the offline replay installs these observers. Watch each store write so
 // a delivery followed immediately by a worker's meal still counts in full.
-export function observeForaging(world) {
+export function observeForaging(world, options = {}) {
+  const antRoutes = observeAntRoutes(world);
+  const froglets = observeFroglets(world, options.froglets);
   const watched = new WeakSet();
   const deliveries = {};
   const lastCheck = new Map();
@@ -24,6 +28,7 @@ export function observeForaging(world) {
   };
   let nextCheck = world.time;
   function beforeStep() {
+    antRoutes.beforeStep();
     for (const hill of world.dens) {
       if (!hill.pantry || watched.has(hill.pantry)) continue;
       const pantry = new Proxy(hill.pantry, {
@@ -78,7 +83,12 @@ export function observeForaging(world) {
       });
     }
   }
+  function afterStep(previousEggs) {
+    froglets.afterStep(previousEggs);
+  }
   function onDeath(animal) {
+    antRoutes.onDeath(animal);
+    froglets.onDeath(animal);
     if (animal.species !== "frog") return;
     const check = lastCheck.get(animal.id);
     lastCheck.delete(animal.id);
@@ -97,5 +107,19 @@ export function observeForaging(world) {
     if (check.wormPatch || check.insectInReach) frogs.anyOpportunity++;
     frogs.states[check.state] = (frogs.states[check.state] ?? 0) + 1;
   }
-  return { beforeStep, onDeath, results: { antDeliveries: deliveries, frogs } };
+  function finalize() {
+    froglets.finalize();
+  }
+  return {
+    beforeStep,
+    afterStep,
+    onDeath,
+    finalize,
+    results: {
+      antDeliveries: deliveries,
+      antRoutes: antRoutes.results,
+      frogs,
+      froglets: froglets.results,
+    },
+  };
 }

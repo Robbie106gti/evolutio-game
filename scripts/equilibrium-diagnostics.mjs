@@ -32,7 +32,9 @@ Options:
   --dt N               Simulation step in seconds (default: 0.1)
   --sample-every N     History interval in simulated seconds (default: seconds / 10)
   --progress           Print population at each history sample during the run
-  --foraging           Measure ant deposits and food near adult frogs before starvation
+  --foraging           Track ant deliveries, cover, froglet meals and adult frogs' food access
+  --froglet-follow N   Observe each emerged froglet for N seconds (default: 60)
+  --froglet-limit N    Maximum detailed froglet records (default: 1000)
   --output PATH        JSON output path (default: a new directory under the OS temp dir)
   --allow-non-natural  Diagnose a save even when natural mating is disabled
   --help               Show this help
@@ -51,6 +53,8 @@ function parseArgs(argv) {
     "--days",
     "--dt",
     "--sample-every",
+    "--froglet-follow",
+    "--froglet-limit",
     "--output",
   ]);
   for (let i = 0; i < argv.length; i++) {
@@ -107,6 +111,8 @@ function parseArgs(argv) {
     output: values["--output"],
     progress: flags.has("--progress"),
     foraging: flags.has("--foraging"),
+    frogletFollow: number("--froglet-follow", 60, 0),
+    frogletLimit: number("--froglet-limit", 1000, 0),
     allowNonNatural: flags.has("--allow-non-natural"),
   };
 }
@@ -381,11 +387,19 @@ const animalsById = () => new Map(world.animals.map((a) => [a.id, a]));
 const eggsById = () => new Map(world.eggs.map((e) => [e.embryo.id, e]));
 let previousAnimals = animalsById();
 let previousEggs = eggsById();
-const foraging = options.foraging ? observeForaging(world) : undefined;
+const foraging = options.foraging
+  ? observeForaging(world, {
+      froglets: {
+        followSeconds: options.frogletFollow,
+        frogletLimit: Math.floor(options.frogletLimit),
+      },
+    })
+  : undefined;
 const started = performance.now();
 for (let tick = 0; tick < ticks; tick++) {
   foraging?.beforeStep();
   world.step(Math.min(options.dt, options.seconds - tick * options.dt));
+  foraging?.afterStep(previousEggs);
   const nextAnimals = animalsById();
   const nextEggs = eggsById();
   for (const animal of world.animals) {
@@ -478,6 +492,7 @@ for (let tick = 0; tick < ticks; tick++) {
       );
   }
 }
+foraging?.finalize();
 const setSummary = (sets) => ({
   primary: sets.primary.size,
   other: sets.other.size,

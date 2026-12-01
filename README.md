@@ -33,6 +33,8 @@ For a ten-day trial run `npm run diagnose:equilibrium -- --seed 42 --days 10 --p
 
 Add `--foraging` to count food deposited per ant delivery, including deliveries consumed in the same tick. It also samples hungry adult frogs every two simulated seconds. For frogs that starve, the report records nearby worm patches, insects within tongue range, and the amount and timing of the last recorded meal. A nearby insect can still escape or be concealed. The [ten-day island trials](docs/ten-day-equilibrium.md) compare survival and food supply across three fresh maps and an established save.
 
+The same option samples cover along loaded workers’ return trips and records food lost when a carrier is killed. For newly hatched frogs it records the first crossing onto the bank, food within reach at that point, and the first bite they actually take in the following 60 simulated seconds. Each record includes age, water depth and any return to the water. Use `--froglet-follow` to change the follow-up time or `--froglet-limit` to change the default of 1,000 individual hatch records per island.
+
 To compare an island with and without its founder mice, run `npm run study:mouse-food -- --seeds 42 --seconds 1800`. By default each pair stops when a mouse population that reached 100 has fallen by half after day two. Use `--no-early-stop` to run the full duration. The [mouse food-web study](docs/mouse-food-web.md) includes seed crops, predators and ten-day species counts.
 
 ## Code
