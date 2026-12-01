@@ -143,14 +143,30 @@ export function antCropAvailable(p: Plant) {
     (!!plantLiquid(p) && availableLiquid(p) > 0.05) || worthBrowsing(p, 45, "ant"));
 }
 
+function preferAntLiquid(liquid: number, seeds: number) {
+  return liquid > 0.05 && (liquid * 5 >= 2 || seeds * SEED_NUTRITION <= liquid * 5);
+}
+
+export function antTripValue(p: Plant, ant: Animal, travel: number) {
+  const liquid = plantLiquid(p) ? availableLiquid(p) : 0;
+  const seeds = availableSeeds(p);
+  let energy;
+  if (preferAntLiquid(liquid, seeds)) energy = Math.min(2, liquid) * 5;
+  else if (seeds > 0.05) energy = Math.min(4, seeds) * SEED_NUTRITION;
+  else energy = foliageEnergy(ant, p, Math.min(p.energy - browseFloor(p, "ant"), 9 / (1 + p.defense * 4)));
+  return energy / (1 + travel);
+}
+
 export function gatherAntCrop(p: Plant, ant: Animal, damage: TreeBrowseDamage): { source: Food; energy: number } {
   const liquid = plantLiquid(p);
-  if (liquid && availableLiquid(p) > 0.05) {
-    const amount = Math.min(2, availableLiquid(p));
-    p.liquidFood = availableLiquid(p) - amount;
+  const seeds = availableSeeds(p);
+  const liquidStock = liquid ? availableLiquid(p) : 0;
+  // A scout can pack ripe seeds when only a trace of nectar or sap remains.
+  if (liquid && preferAntLiquid(liquidStock, seeds)) {
+    const amount = Math.min(2, liquidStock);
+    p.liquidFood = liquidStock - amount;
     return { source: liquid, energy: amount * 5 };
   }
-  const seeds = availableSeeds(p);
   if (seeds > 0.05) {
     const amount = Math.min(4, seeds);
     p.seedFood = seeds - amount;

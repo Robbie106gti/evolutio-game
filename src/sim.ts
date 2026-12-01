@@ -1,7 +1,7 @@
 import { markTrail, nextTrailPoint } from "./ant-trails.ts";
 import { crabShoreTarget, turnFromBank } from "./shore-movement.ts";
 import { recordApproach, recordBugStep } from "./bug-routes.ts";
-import { ANIMAL_ENERGY_CAPACITY, browseValue, antCropAvailable, gatherAntCrop, worthBrowsing, growSeedFood, growPlantLiquid, harvestPlant, ingestPlantFood, ingest, eggYield, maintenanceRate, mealYield, SEED_FOOD, type FoodTotals, type TreeBrowseDamage } from "./food-energy.ts";
+import { ANIMAL_ENERGY_CAPACITY, browseValue, antCropAvailable, antTripValue, gatherAntCrop, worthBrowsing, growSeedFood, growPlantLiquid, harvestPlant, ingestPlantFood, ingest, eggYield, maintenanceRate, mealYield, SEED_FOOD, type FoodTotals, type TreeBrowseDamage } from "./food-energy.ts";
 import { pondFoodQuery } from "./pond-food.ts";
 import { canGrowCactus } from "./cactus-habitat.ts";
 import { disperseSeed, storeDormantSeed, collectSeed, dropSeed } from "./seed-dispersal.ts";
@@ -185,13 +185,14 @@ function landSearchTarget(a: Animal, time: number, depthAt: (x: number, z: numbe
 import { hasDormantEggs, insectEggPatch, insectEggTemperature, insectNurseries, stepInsectEgg, larvalStage, feedLarva, foodRemaining, nurseryFood, insectBroodReady } from "./insect-incubation.ts";
 import { findFishWater, isFishWater } from "./fish-habitat.ts";
 import { turtleNestSite } from "./egg-sites.ts";
-import { FROG_WORM_DEPTH, shoreNursery, frogShoreFood } from "./frog-nursery.ts";
+import { FROG_MIN_FORAGE, FROG_WORM_DEPTH, shoreNursery, frogShoreFood } from "./frog-nursery.ts";
 import { diseaseTarget, hasBreedingHealth, illnessSpeed, illnessVulnerability, prepareAnimalDisease, spreadInfection } from "./animal-disease.ts";
 import { placeFounderGroup } from "./animal-introduction.ts";
 
 // Keep a return-trip ration while sharing even small finds with the hill.
 function workerShare(ant: Animal, harvest: number) {
-  return Math.min(Math.max(0, 65 - ant.energy), harvest * (ant.energy < 18 ? 0.8 : 0.35));
+  const ration = harvest < 1 ? harvest : harvest * (ant.energy < 18 ? 0.8 : 0.35);
+  return Math.min(Math.max(0, 65 - ant.energy), ration);
 }
 
 export function steerHeading(current: number, desired: number, limit: number) {
@@ -1792,6 +1793,16 @@ export class World {
           let bestPreyCost = Infinity;
           const considerTarget = (b: Plant | Animal) => {
             const d = Math.hypot(b.x - a.x, b.z - a.z);
+            if (worker && hill && !("genes" in b)) {
+              if (d >= foodRange) return;
+              const value = antTripValue(b, a, d + Math.hypot(b.x - hill.x, b.z - hill.z));
+              if (value > bestBrowse) {
+                bestBrowse = value;
+                target = b;
+                distance = d;
+              }
+              return;
+            }
             if (!("genes" in b) && (a.species === "mouse" || a.species === "turtle")) {
               if (d >= foodRange) return;
               // Crawling turtles pay more travel time to switch patches.
@@ -2474,7 +2485,7 @@ export class World {
           a.mealEnergy <= 0 && (this.time + a.id) % 90 < 80;
         const youngFrog = a.species === "frog" && a.age < maturityAge(a);
         if (
-          ((a.species === "frog" && hungry && (!target || (youngFrog && a.energy < 45))) ||
+          ((a.species === "frog" && hungry && (!target || distance >= reach || (youngFrog && a.energy < 45))) ||
             (a.species === "scorpion" && a.mealEnergy <= 0 && !target && a.energy < 90 && (!lyingInWait || a.energy < 15)) ||
             (a.species === "spider" && a.mealEnergy <= 0 && a.energy < 50 &&
               !strike && !a.web?.prey && !a.natalDispersal && !a.webScout?.natal &&
@@ -2489,8 +2500,8 @@ export class World {
         ) {
           const cell = this.weather.land?.[landIndex(a.x, a.z)];
           const wadingDepth = a.species === "frog" ? FROG_WORM_DEPTH : 0.1;
-          if (cell && (a.species !== "spider" || cell.moisture > 0.45) && availableWorms(cell) > (a.species === "scorpion" ? 0.08 : a.species === "frog" ? 0.04 : 0.002) && depthAt(a.x, a.z) < wadingDepth) {
-            if (youngFrog) target = undefined;
+          if (cell && (a.species !== "spider" || cell.moisture > 0.45) && availableWorms(cell) > (a.species === "scorpion" ? 0.08 : a.species === "frog" ? FROG_MIN_FORAGE : 0.002) && depthAt(a.x, a.z) < wadingDepth) {
+            if (a.species === "frog") target = undefined;
             need = { x: a.x, z: a.z };
             needState = "Foraging worms";
             stationary = true;
@@ -2501,7 +2512,7 @@ export class World {
             }
           } else if (a.species === "frog" && this.weather.land) {
             const food = frogShoreFood(a, this.weather.land, depthAt);
-            if (food) {
+            if (food && (!target || Math.hypot(food.x - a.x, food.z - a.z) < distance)) {
               target = undefined;
               need = food;
               needState = "Seeking worms";
@@ -3258,7 +3269,7 @@ export class World {
             if (a.antLoad) {
               needState = "Carrying food to hill";
               if (a.antLoad.points) markTrail(a.antLoad.points, a);
-              if (a.antLoad.source && a.antLoad.points && (remainsIds.has(a.antLoad.source) || plantById.has(a.antLoad.source))) {
+              if (a.antLoad.energy >= 1 && a.antLoad.source && a.antLoad.points && (remainsIds.has(a.antLoad.source) || plantById.has(a.antLoad.source))) {
                 hill.antTrail = { source: a.antLoad.source, points: a.antLoad.points, expires: this.time + 45 };
               }
               if (stationary) {

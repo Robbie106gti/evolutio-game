@@ -96,7 +96,7 @@ brood.step(0.1);
 if (brood.eggsLaid - previousBroods !== 39 || Math.abs(nest.pantry!.carrion - (30.5 - brood.eggs.filter(e => e.buried && e.embryo.home === nest.id).length * 0.002)) > 1e-8)
   throw Error("An established colony can fund a larger brood and pays for each egg");
 
-const { gatherAntCrop } = await import("./food-energy.ts");
+const { gatherAntCrop, antTripValue } = await import("./food-energy.ts");
 const foodWorld = new World(14);
 const forager = foodWorld.addAnimal("grazer", undefined, "ant");
 for (const [kind, variety, source] of [
@@ -131,3 +131,15 @@ brood.time = Math.floor(brood.time) + 0.95;
 brood.step(0.1);
 if (brood.eggsLaid !== beforeHungryBrood || nest.pantry!.carrion <= 0)
   throw Error("A hungry queen keeps the last delivery available to feed the colony");
+
+
+const sparse = foodWorld.addPlant(undefined, -25, 22, "tree", 0)!;
+Object.assign(sparse, { age: 200, health: 90, liquidFood: 0.06, seedFood: 0 });
+const stocked = { ...sparse, seedFood: 4 };
+if (antTripValue(stocked, forager, 5) <= antTripValue(sparse, forager, 1))
+  throw Error("Scouts should prefer a nearby seed crop over a trace of sap");
+if (antTripValue(stocked, forager, 12) >= antTripValue(stocked, forager, 3))
+  throw Error("An equally stocked plant with a longer return trip should score lower");
+const packed = gatherAntCrop(stocked, forager, {});
+if (packed.source !== "tree seeds" || packed.energy !== 5.6 || stocked.seedFood !== 0 || stocked.liquidFood !== 0.06)
+  throw Error("A worker packs finite seeds and leaves the trace of sap on the plant");

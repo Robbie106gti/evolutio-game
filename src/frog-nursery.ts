@@ -5,6 +5,8 @@ import type { Egg } from "./model.ts";
 import { landIndex, WORLD_RADIUS, type LandCell } from "./terrain.ts";
 
 export const FROG_WORM_DEPTH = 0.45;
+// Ignore traces of exposed worms. The separate buried reserve stays in the soil.
+export const FROG_MIN_FORAGE = 0.02;
 
 const shoreSearch = [1.25, 2.5, 4, 6, 8].flatMap(distance =>
   Array.from({ length: 8 }, (_, i) => {
@@ -24,7 +26,7 @@ export function frogShoreFood(
     const x = frog.x + dx, z = frog.z + dz;
     if (x * x + z * z >= WORLD_RADIUS * WORLD_RADIUS) continue;
     const worms = availableWorms(land[landIndex(x, z)]);
-    if (worms <= 0.04) continue;
+    if (worms <= FROG_MIN_FORAGE) continue;
     const score = worms / (1 + distance);
     if (score <= bestScore || depthAt(x, z) >= FROG_WORM_DEPTH) continue;
     best = { x, z };
