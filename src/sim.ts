@@ -185,7 +185,7 @@ function landSearchTarget(a: Animal, time: number, depthAt: (x: number, z: numbe
 import { hasDormantEggs, insectEggPatch, insectEggTemperature, insectNurseries, stepInsectEgg, larvalStage, feedLarva, foodRemaining, nurseryFood, insectBroodReady } from "./insect-incubation.ts";
 import { findFishWater, isFishWater } from "./fish-habitat.ts";
 import { turtleNestSite } from "./egg-sites.ts";
-import { adultFrogWormPatch, FROG_WORM_EFFORT, FROG_MIN_FORAGE, FROG_WORM_DEPTH, shoreNursery, frogShoreFood } from "./frog-nursery.ts";
+import { adultFrogWormPatch, FROG_WORM_EFFORT, FROG_MIN_FORAGE, FROG_WORM_DEPTH, shoreNursery, frogShoreFood, frogWaterRefuge } from "./frog-nursery.ts";
 import { diseaseTarget, hasBreedingHealth, illnessSpeed, illnessVulnerability, prepareAnimalDisease, spreadInfection } from "./animal-disease.ts";
 import { placeFounderGroup } from "./animal-introduction.ts";
 
@@ -1247,7 +1247,8 @@ export class World {
         const stage = larvalStage(egg);
         const ready = insectBroodReady(egg, a.species, temperature, depth, soil.moisture, soil.litter);
         const feeding = stage && ready
-          ? feedLarva(stage, egg, dt, nurseryFood(stage, a.x, a.z, depth, this.weather.land, this.ponds, foodAt)) : 1;
+          ? feedLarva(stage, egg, dt, nurseryFood(stage, a.x, a.z, depth, this.weather.land, this.ponds, foodAt),
+              depth > 0.1 && depth <= 0.85 ? this.weather.land?.[landIndex(a.x, a.z)] : undefined) : 1;
         stepInsectEgg(egg, dt, temperature, depth, ready,
           insectEggCounts.get(insectEggPatch(index, a.species)) ?? 1, feeding);
       } else {
@@ -1418,8 +1419,9 @@ export class World {
       if (!hill?.pantry || hill.progress < 1) return false;
       const distance = Math.hypot(prey.x - hill.x, prey.z - hill.z);
       if (distance <= 1) return true;
-      if (distance > 2.5) return false;
-      // Workers at a busy entrance can cover the last stretch for nestmates.
+      if (distance > (prey.antLoad && hill.antDanger && hill.antDanger.until > this.time ? 3.5 : 2.5)) return false;
+      // Workers at a busy entrance can cover the last stretch for nestmates,
+      // reaching farther to escort a carrier when the hill is on alert.
       // A lone forager away from the opening is still exposed.
       return !!animalGrid.findNear(prey.x, prey.z, 1.5, other =>
         other.id !== prey.id && other.species === "ant" && other.home === prey.home &&
@@ -2714,6 +2716,10 @@ export class World {
           stationary = false;
           need = undefined;
           needState = "";
+          if (a.species === "frog" && threat.species === "snake") {
+            need = frogWaterRefuge(a, threat, depthAt);
+            if (need) needState = "Seeking water refuge";
+          }
         }
         if (threat && !queen && hill?.pantry && hill.progress >= 1 &&
             Math.hypot(a.x - hill.x, a.z - hill.z) <= 3) {

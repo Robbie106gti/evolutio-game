@@ -39,14 +39,17 @@ export function foodRemaining(patch: FoodPatch | undefined) {
   return patch ? ("litter" in patch ? patch.litter : patch.algae ?? 0) : 0;
 }
 
-export function feedLarva(stage: Larva, egg: Egg, dt: number, patch: FoodPatch | undefined) {
+export function feedLarva(stage: Larva, egg: Egg, dt: number, patch: FoodPatch | undefined, fallback?: FoodPatch) {
   const demand = dt * (stage === "fly" ? 0.0012 : stage === "mosquito" ? 0.001 : 0.00035);
   const amount = Math.min(demand, Math.max(0, foodRemaining(patch)));
   if (patch && amount) {
     if ("litter" in patch) patch.litter -= amount;
     else patch.algae = (patch.algae ?? 0) - amount;
   }
-  const ration = demand > 0 ? amount / demand : 0;
+  const supplement = fallback && fallback !== patch && "litter" in fallback
+    ? Math.min(demand - amount, Math.max(0, fallback.litter)) : 0;
+  if (supplement && fallback && "litter" in fallback) fallback.litter -= supplement;
+  const ration = demand > 0 ? (amount + supplement) / demand : 0;
   egg.health -= dt * (1 - ration) * 1.25;
   return ration;
 }

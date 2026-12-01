@@ -105,7 +105,7 @@ export function shoreNursery(
     const sites: { x: number; z: number }[] = [];
     for (let i = 0; i < 24; i++) {
       const angle = i * Math.PI / 12;
-      for (const inset of [0.45, 0.25, 0.1, 0.65]) {
+      for (const inset of species === "frog" ? [0.9, 0.65, 0.45, 0.25, 0.1] : [0.45, 0.25, 0.1, 0.65]) {
         if (radius <= inset) continue;
         const x = pond.x + (radius - inset) * Math.cos(angle);
         const z = pond.z + (radius - inset) * Math.sin(angle);
@@ -121,5 +121,20 @@ export function shoreNursery(
       sites.sort((a, b) => distance(a) - distance(b));
       return { pond, ...distributeEggSites(species, sites, eggs) };
     }
+  }
+}
+
+export function frogWaterRefuge(
+  frog: { x: number; z: number },
+  snake: { x: number; z: number },
+  depthAt: (x: number, z: number) => number,
+) {
+  for (const { dx, dz, distance } of shoreSearch) {
+    if (distance > 4) break;
+    const x = frog.x + dx, z = frog.z + dz;
+    const clearance = (snake.x - x) ** 2 + (snake.z - z) ** 2;
+    if (x * x + z * z < WORLD_RADIUS ** 2 && clearance >= distance ** 2 &&
+        (x - frog.x) * (frog.x - snake.x) + (z - frog.z) * (frog.z - snake.z) >= 0 &&
+        depthAt(x, z) > 0.3) return { x, z };
   }
 }

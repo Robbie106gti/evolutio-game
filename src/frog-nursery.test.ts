@@ -1,5 +1,6 @@
 import { World, maturityAge } from "./sim.ts";
-import { adultFrogWormPatch, frogShoreFood } from "./frog-nursery.ts";
+import { adultFrogWormPatch, frogShoreFood, frogWaterRefuge } from "./frog-nursery.ts";
+import { feedLarva } from "./insect-incubation.ts";
 import { landIndex } from "./terrain.ts";
 
 function foragingTrial(preyDistance: number, froglet = false, inPond = false) {
@@ -83,3 +84,16 @@ for (let tick = 0; tick < 57; tick++) bank.step(0.1);
 if (landIndex(adult.x, adult.z) !== rich || adult.energy <= 40 || (bank.foodTotals.frog?.worms ?? 0) < 15 ||
     bank.weather.land![rich].worms >= 0.64 || bank.weather.land![rich].worms < 0.04)
   throw Error("The frog should reach the richer tile, eat its finite stock and recover travel energy");
+
+const frog = { x: 0, z: 0 };
+const refuge = frogWaterRefuge(frog, { x: -1, z: 0 }, x => Math.abs(x) > 1 ? 0.4 : 0);
+if (!refuge || refuge.x <= 1)
+  throw Error("A frog fleeing a snake should choose deep water away from it");
+
+const embryo = bank.eggs[0] ?? { health: 10 } as import("./model.ts").Egg;
+const health = embryo.health;
+const pond = { ...bank.ponds[0], algae: 0.0001 };
+const litter = { litter: 0.001 };
+if (feedLarva("frog", embryo, 1, pond, litter) !== 1 ||
+    pond.algae !== 0 || Math.abs(litter.litter - 0.00075) > 1e-9 || embryo.health !== health)
+  throw Error("Larvae should use finite local litter to supplement insufficient algae");

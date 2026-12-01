@@ -38,6 +38,7 @@ export const ANIMAL_STATES = [
   "Seeking host",
   "Taking blood meal",
   "Seeking worms",
+  "Seeking water refuge",
   "Aquatic feeding",
   "Seeking deeper water",
   "Following parent",
