@@ -3298,10 +3298,11 @@ export class World {
         // reach the brood chamber. On alarm, use a dry hill as the refuge
         // when the route is short, leads away from the predator, or passes
         // well clear of it on ground an ant can cross.
-        const refuge = (queen || a.antLoad) && hill && depthAt(hill.x, hill.z) <= 0.1 ? hill : undefined;
+        const refuge = hill?.pantry && hill.progress >= 1 && depthAt(hill.x, hill.z) <= 0.1 ? hill : undefined;
         const retreatToHill = refuge && threat && (
           (queen && Math.hypot(a.x - refuge.x, a.z - refuge.z) <= 3) ||
-          (safeDenRoute(a, refuge, depthAt) && (
+          ((queen || a.antLoad || Math.hypot(a.x - refuge.x, a.z - refuge.z) <= 8) &&
+           safeDenRoute(a, refuge, depthAt) && (
             (refuge.x - a.x) * (a.x - threat.x) + (refuge.z - a.z) * (a.z - threat.z) >= 0 ||
             segmentDistance(threat.x, threat.z, a, refuge) > 2
           ))
@@ -3320,13 +3321,15 @@ export class World {
               if (!stationary && !queen)
                 need = coveredReturnWaypoint(a, hill, p => coverAt(p).cover, depthAt, threat ?? hill.antDanger);
               if (a.antLoad.points) markTrail(a.antLoad.points, a);
-              if (a.antLoad.energy >= 1 && a.antLoad.source && a.antLoad.points && (remainsIds.has(a.antLoad.source) || plantById.has(a.antLoad.source))) {
-                const exposed = hill.antDanger && a.antLoad.points.some(p => nearAntDanger(p, hill.antDanger));
-                if (!exposed)
-                  hill.antTrail = { source: a.antLoad.source, points: a.antLoad.points, expires: this.time + 45 };
-              }
               if (stationary) {
-                pantry[a.antLoad.food] = (pantry[a.antLoad.food] ?? 0) + a.antLoad.energy;
+                const { energy, food, source, points } = a.antLoad;
+                // Recruit only after a carrier has actually made it home.
+                if (energy >= 1 && source && points &&
+                    (remainsIds.has(source) || plantById.has(source)) &&
+                    !points.some(p => nearAntDanger(p, hill.antDanger))) {
+                  hill.antTrail = { source, points, expires: this.time + 45 };
+                }
+                pantry[food] = (pantry[food] ?? 0) + energy;
                 delete a.antLoad;
               }
             } else if (hill.progress < 1) {
@@ -3341,6 +3344,12 @@ export class World {
                 if (source === "crop") a.energy += meal;
                 else ingest(this.foodTotals, a, source, meal);
               }
+            }
+            if (retreatToHill && !queen && !need) {
+              need = coveredReturnWaypoint(a, hill, p => coverAt(p).cover, depthAt, threat);
+              needState = "Returning home";
+              target = undefined;
+              stationary = Math.hypot(a.x - hill.x, a.z - hill.z) <= 1;
             }
           } else if (a.id === hill.queen) {
             need = hill;

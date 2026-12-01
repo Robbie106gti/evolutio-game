@@ -189,14 +189,17 @@ Object.assign(routeHill, { x: -24, z: 25, progress: 1 });
 Object.assign(carrier, { x: -30, z: 25, home: routeHill.id, age: 30, angle: 0,
   energy: 84, hydration: 100, cooldown: 100, antLoad: { food: "crop", energy: 4, points: [] } });
 routeWorld.addPlant(undefined, -28, 26.5, "tree", 0);
+carrier.antLoad!.source = routeWorld.plants[0].id;
 carrier.genes.weights.fill(0);
 carrier.genes.preferredMoisture = landAt(routeWorld.weather.land, carrier.x, carrier.z).moisture;
 let passedTree = false;
 for (let tick = 0; tick < 150 && carrier.antLoad; tick++) {
   routeWorld.step(0.1);
+  if (carrier.antLoad && routeHill.antTrail)
+    throw Error("An ant must reach the hill before advertising its food trail");
   if (carrier.z > 25.5) passedTree = true;
 }
-if (!passedTree || carrier.antLoad || routeHill.pantry?.crop !== 4)
+if (!passedTree || carrier.antLoad || routeHill.pantry?.crop !== 4 || !routeHill.antTrail)
   throw Error("A laden worker should pass under the tree and deposit the entire load at its hill");
 
 for (const worker of brood.animals.filter(ant => ant.species === "ant")) {
