@@ -19,6 +19,7 @@ export function observeForaging(world) {
     insectInReach: 0,
     anyOpportunity: 0,
     lastMealGaps: [],
+    lastMealEnergies: [],
     states: {},
   };
   let nextCheck = world.time;
@@ -85,7 +86,10 @@ export function observeForaging(world) {
       return;
     frogs.starvedAdults++;
     const meal = animal.recentMeals?.at(-1);
-    if (meal) frogs.lastMealGaps.push(animal.age - meal.age);
+    if (meal) {
+      frogs.lastMealGaps.push(animal.age - meal.age);
+      frogs.lastMealEnergies.push(meal.energy);
+    }
     if (!check || world.time - check.time > 2.01) return;
     frogs.sampled++;
     for (const key of ["wormsHere", "wormPatch", "insectInReach"])
