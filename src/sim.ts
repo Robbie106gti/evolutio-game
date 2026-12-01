@@ -2501,7 +2501,7 @@ export class World {
           a.mealEnergy <= 0 && (this.time + a.id) % 90 < 80;
         const youngFrog = a.species === "frog" && a.age < maturityAge(a);
         if (
-          ((a.species === "frog" && hungry && (!target || distance >= reach || (youngFrog && a.energy < 45))) ||
+          ((a.species === "frog" && hungry && (!target || distance >= reach)) ||
             (a.species === "scorpion" && a.mealEnergy <= 0 && !target && a.energy < 90 && (!lyingInWait || a.energy < 15)) ||
             (a.species === "spider" && a.mealEnergy <= 0 && a.energy < 50 &&
               !strike && !a.web?.prey && !a.natalDispersal && !a.webScout?.natal &&
@@ -2609,7 +2609,7 @@ export class World {
           const canGrazeAlgae = wet && !restDue && !threat && a.mealEnergy <= 0 &&
             ((youngFish && a.energy < 90 && !foodAt(a.x, a.z)) ||
               (youngCrab && !need && depth < 0.7 && a.energy < 50) ||
-              (youngFrog && (!need || needState === "Seeking worms") && depth <= 0.85 && a.energy < 50));
+              (youngFrog && (!target || distance >= reach) && (!need || needState === "Seeking worms") && depth <= 0.85 && a.energy < 50));
           const nurseryPond = canGrazeAlgae ? foodAt(a.x, a.z, "algae") : undefined;
           const feedingPond =
             !nurseryPond && (fish || a.species === "turtle") &&
