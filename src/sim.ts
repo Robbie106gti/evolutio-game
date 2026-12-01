@@ -1,4 +1,4 @@
-import { markTrail, nextTrailPoint, nearAntDanger } from "./ant-trails.ts";
+import { coveredReturnWaypoint, markTrail, nextTrailPoint, nearAntDanger } from "./ant-trails.ts";
 import { crabShoreTarget, turnFromBank } from "./shore-movement.ts";
 import { recordApproach, recordBugStep } from "./bug-routes.ts";
 import { ANIMAL_ENERGY_CAPACITY, NEWBORN_ENERGY, SNAKE_EGG_ENERGY, browseValue, antCropAvailable, antTripValue, gatherAntCrop, worthBrowsing, growSeedFood, growPlantLiquid, harvestPlant, ingestPlantFood, ingest, eggYield, maintenanceRate, mealYield, SEED_FOOD, type FoodTotals, type TreeBrowseDamage } from "./food-energy.ts";
@@ -3284,6 +3284,8 @@ export class World {
             stationary = Math.hypot(a.x - hill.x, a.z - hill.z) < 0.65;
             if (a.antLoad) {
               needState = "Carrying food to hill";
+              if (!stationary)
+                need = coveredReturnWaypoint(a, hill, p => coverAt(p).cover, depthAt, hill.antDanger);
               if (a.antLoad.points) markTrail(a.antLoad.points, a);
               if (a.antLoad.energy >= 1 && a.antLoad.source && a.antLoad.points && (remainsIds.has(a.antLoad.source) || plantById.has(a.antLoad.source))) {
                 const exposed = hill.antDanger && a.antLoad.points.some(p => nearAntDanger(p, hill.antDanger));

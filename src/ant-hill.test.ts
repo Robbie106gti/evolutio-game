@@ -1,4 +1,6 @@
 import { World } from "./sim.ts";
+import { coveredReturnWaypoint } from "./ant-trails.ts";
+import { landAt } from "./terrain.ts";
 import { encodeSave, decodeSave } from "./save.ts";
 import { homeSites, homeInspector } from "./home-inspector.ts";
 
@@ -167,6 +169,35 @@ if (!dangerHill.antTrail) throw Error("Expired ant danger must allow a route to 
 const dangerSave = decodeSave(encodeSave({ world: dangerWorld, paused: true, rate: 1, selected: 0 })).world;
 if (dangerSave.dens.find(d => d.id === dangerHill.id)?.antDanger)
   throw Error("Expired ant danger should not persist after a save round-trip");
+const origin = { x: 0, z: 0 }, destination = { x: 10, z: 0 };
+const coverAlongBank = (p: { x: number; z: number }) => p.z > 0.4 ? 0.8 : 0;
+const detour = coveredReturnWaypoint(origin, destination, coverAlongBank, () => 0);
+if (detour.z <= 0 || Math.hypot(detour.x - destination.x, detour.z) >= 10)
+  throw Error("A carrier takes the sheltered bank while making progress toward home");
+if (coveredReturnWaypoint(origin, destination, coverAlongBank, (_x, z) => z > 0.1 ? 0.3 : 0) !== destination ||
+    coveredReturnWaypoint(origin, destination, () => 0, () => 0) !== destination)
+  throw Error("A barren route or submerged cover must leave the carrier on the direct dry path");
+const safer = coveredReturnWaypoint(origin, destination, coverAlongBank, () => 0, detour);
+if (Math.hypot(safer.x-detour.x, safer.z-detour.z) < 2)
+  throw Error("A carrier avoids the recent attack site when a safer route exists");
+
+const routeWorld = new World(52);
+routeWorld.animals = []; routeWorld.dens = []; routeWorld.eggs = []; routeWorld.plants = [];
+const carrier = routeWorld.addAnimal("grazer", undefined, "ant");
+const routeHill = routeWorld.dens.find(h => h.pantry)!;
+Object.assign(routeHill, { x: -24, z: 25, progress: 1 });
+Object.assign(carrier, { x: -30, z: 25, home: routeHill.id, age: 30, angle: 0,
+  energy: 84, hydration: 100, cooldown: 100, antLoad: { food: "crop", energy: 4, points: [] } });
+routeWorld.addPlant(undefined, -28, 26.5, "tree", 0);
+carrier.genes.weights.fill(0);
+carrier.genes.preferredMoisture = landAt(routeWorld.weather.land, carrier.x, carrier.z).moisture;
+let passedTree = false;
+for (let tick = 0; tick < 150 && carrier.antLoad; tick++) {
+  routeWorld.step(0.1);
+  if (carrier.z > 25.5) passedTree = true;
+}
+if (!passedTree || carrier.antLoad || routeHill.pantry?.crop !== 4)
+  throw Error("A laden worker should pass under the tree and deposit the entire load at its hill");
 
 for (const worker of brood.animals.filter(ant => ant.species === "ant")) {
   Object.assign(worker, { energy: 28, x: nest.x, z: nest.z, age: 24 });
