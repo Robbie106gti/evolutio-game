@@ -1,4 +1,4 @@
-import type { Animal, Plant, PlantKind, Species } from "./model.ts";
+import type { Animal, Egg, Plant, PlantKind, Species } from "./model.ts";
 import { isFlyingInsect, isInsect, PLANTS, SPECIES } from "./species.ts";
 import { clamp, grownBodySize } from "./biology.ts";
 import { plantEfficiency } from "./mouse-lineages.ts";
@@ -24,13 +24,22 @@ export function maintenanceRate(species: Species) {
   return 1;
 }
 
-export function eggYield(embryo: Animal, eater: Animal) {
+export function eggYield(egg: Egg, eater: Animal) {
+  const embryo = egg.embryo;
   // Compare edible volume to the eater. A frog egg is much smaller than a bird egg
   // even though the adults can have comparable body lengths in this world.
   const shellSize = embryo.species === "frog" || embryo.species === "fish" || isInsect(embryo.species)
     || embryo.species === "spider" || embryo.species === "crab" ? 0.16 : 0.55;
   const volume = (SPECIES[embryo.species].size * embryo.genes.size * shellSize / grownBodySize(eater)) ** 3;
-  return ANIMAL_ENERGY_CAPACITY * volume / (0.45 + volume);
+  // Adult size limits the mouthful; the egg cannot return more than its share
+  // of the clutch. For older saves use a typical clutch and delivery payment.
+  const budget = egg.yolkEnergy ?? legacyYolkEnergy(embryo.species);
+  return Math.min(budget, ANIMAL_ENERGY_CAPACITY * volume / (0.45 + volume));
+}
+
+export function legacyYolkEnergy(species: Species) {
+  const investment = species === "frog" ? 8 : isFlyingInsect(species) || species === "ant" || species === "fish" ? 7 : 16;
+  return investment / SPECIES[species].clutchSize;
 }
 
 export function energyPercent(energy: number, capacity = ANIMAL_ENERGY_CAPACITY) {

@@ -184,6 +184,7 @@ function landSearchTarget(a: Animal, time: number, depthAt: (x: number, z: numbe
 
 import { hasDormantEggs, insectEggPatch, insectEggTemperature, insectNurseries, stepInsectEgg } from "./insect-incubation.ts";
 import { findFishWater, isFishWater } from "./fish-habitat.ts";
+import { turtleNestSite } from "./egg-sites.ts";
 import { FROG_WORM_DEPTH, shoreNursery, frogShoreFood } from "./frog-nursery.ts";
 import { diseaseTarget, hasBreedingHealth, illnessSpeed, illnessVulnerability, prepareAnimalDisease, spreadInfection } from "./animal-disease.ts";
 
@@ -769,6 +770,7 @@ export class World {
     parent: Animal,
     available = Infinity,
     inheritance?: { mate: Animal } | { clone: true },
+    investment: number | "pantry" = isFlyingInsect(parent.species) ? 14 : 32,
   ) {
     if (parent.species === "fish" && !isFishWater(parent.x, parent.z, createWaterQuery(this.ponds, this.weather.land))) return 0;
     const species = parent.species;
@@ -779,6 +781,9 @@ export class World {
       ? insectNurseries(species, parent.x, parent.z,
           createWaterQuery(this.ponds, this.weather.land), this.weather.land, this.eggs)
       : undefined;
+    const turtleSite = species === "turtle"
+      ? turtleNestSite(parent, createWaterQuery(this.ponds, this.weather.land), this.eggs) : undefined;
+    if (species === "turtle" && !turtleSite) return 0;
     const nurseries = shoreSites ?? insectSites;
     if ((species === "frog" || species === "crab" || species === "bug" || species === "mosquito") && !nurseries) return 0;
     const profile = SPECIES[species];
@@ -789,6 +794,9 @@ export class World {
       a.energy > 0 && a.age >= maturityAge(a)).length : 0;
     const workerBonus = 3 * clamp(workers - 4, 0, 10);
     const laid = Math.min(profile.clutchSize + workerBonus, available);
+    if (laid <= 0) return 0;
+    // Early losses take their share with them. Surviving embryos do not inherit it.
+    const yolkEnergy = (investment === "pantry" ? laid * 0.5 : investment) / laid;
     let developing = laid;
     if (parent.species === "frog" || isInsect(parent.species) || parent.species === "spider") {
       // Sample early egg losses in bulk. Geometric gaps give the same binomial
@@ -850,7 +858,9 @@ export class World {
       );
       this.animals.pop();
       const waterEgg = SPECIES[parent.species].capabilities.waterEggs;
-      if (nurseries) {
+      if (turtleSite) {
+        Object.assign(embryo, turtleSite);
+      } else if (nurseries) {
         Object.assign(embryo, nurseries.nextSite());
       } else if (waterEgg && parent.species !== "fish") {
         const pond = this.ponds.reduce((best, p) =>
@@ -876,6 +886,10 @@ export class World {
       }
       let concealment = 0,
         buried = false;
+      if (turtleSite) {
+        buried = true;
+        concealment = 0.65;
+      }
       if (parent.species === "ant") {
         if (antHill) {
           embryo.x = antHill.x;
@@ -920,6 +934,7 @@ export class World {
         concealment = tree ? 0.5 : 0.15;
       }
       this.eggs.push({
+        yolkEnergy,
         concealment,
         buried,
         embryo,
@@ -982,7 +997,7 @@ export class World {
         ants.find(a => reproductiveSex(a) === "male" && canReproduce(a) &&
           Math.hypot(a.x-hill.x,a.z-hill.z) <= 2);
       if (mate) (queen.reproductive ??= {}).previousMate = mate.id;
-      const cost = this.layClutch(queen, funded, mate ? { mate } : undefined) * 0.5;
+      const cost = this.layClutch(queen, funded, mate ? { mate } : undefined, "pantry") * 0.5;
       const carrion = Math.min(cost, pantry.carrion);
       pantry.carrion -= carrion;
       const litter = Math.min(cost - carrion, pantry["dead plants"]);
@@ -1197,13 +1212,16 @@ export class World {
           (egg.incubationHeat ?? 0) + dt * (temperature - 22);
       }
       if (egg.age >= egg.duration && egg.health > 0) {
+        // First emergence includes reaching shelter on the bank. Burial protects
+        // the egg until this point; living vegetation protects the hatchling.
+        const turtleRefuge = a.species === "turtle" ? habitat(a, this.plants, this.weather.land).cover : 0;
         const survival =
-          a.species === "bird" ? 0.8 : a.species === "bug" ? 0.25 : a.species === "ant" && egg.buried && nurseryDens.get(a.home)?.pantry ? 0.65 : 0.4;
+          a.species === "turtle" ? 0.2 + 0.32 * turtleRefuge : a.species === "bird" ? 0.8 : a.species === "bug" ? 0.25 : a.species === "ant" && egg.buried && nurseryDens.get(a.home)?.pantry ? 0.65 : 0.4;
         if (
           (a.species !== "fish" || isFishWater(a.x, a.z, depthAt)) &&
           ((a.species !== "frog" && a.species !== "crab") || depth > 0.1) &&
           this.random() <
-          survival + 0.15 * a.genes.immunity + 0.2 * egg.concealment
+          survival + 0.15 * a.genes.immunity + (a.species === "turtle" ? 0 : 0.2 * egg.concealment)
         ) {
           if (egg.incubationHeat !== undefined)
             a.sex = egg.incubationHeat >= 0 ? "female" : "male";
@@ -1236,23 +1254,25 @@ export class World {
       const fed = new Set<number>();
       this.eggs = this.eggs.filter(egg => {
         const embryo = egg.embryo;
-        if (egg.buried || this.random() >= 0.12 * (1 - egg.concealment)) return true;
+        if (egg.buried && embryo.species !== "turtle") return true;
+        if (this.random() >= 0.12 * (1 - egg.concealment)) return true;
         const near = animalGrid.near(embryo.x, embryo.z, 2);
-        if (!isInsect(embryo.species) && near.some(a => (a.id === embryo.parent || a.id === embryo.otherParent) &&
+        const guardsClutch = embryo.species === "bird" || embryo.species === "crocodile" || embryo.species === "spider" || embryo.species === "crab";
+        if (guardsClutch && near.some(a => (a.id === embryo.parent || a.id === embryo.otherParent) &&
             a.energy > 0 && Math.hypot(a.x - embryo.x, a.z - embryo.z) < 2)) return true;
-        const eater = near.find(a => !(a.species === "bird" && isInsect(embryo.species)) && a.species !== embryo.species && a.energy > 0 && a.energy < 95 &&
+        const eater = near.find(a => (!egg.buried || a.species === "fox") && !(a.species === "bird" && isInsect(embryo.species)) && a.species !== embryo.species && a.energy > 0 && a.energy < 95 &&
           a.state !== "Sleeping" && !fed.has(a.id) && !a.nursery && a.mealEnergy <= 0 &&
           (huntsAnimals(a) || a.species === "ant") &&
           Math.abs(a.altitude - embryo.altitude) < 0.7 &&
           (!SPECIES[embryo.species].capabilities.waterEggs || aquatic(a.species) || depthAt(embryo.x, embryo.z) < 0.2) &&
           Math.hypot(a.x - embryo.x, a.z - embryo.z) < 0.85 &&
-          !(a.species === "fox" && eggYield(embryo, a) < 1 &&
+          !(a.species === "fox" && eggYield(egg, a) < 1 &&
             animalGrid.findNear(a.x, a.z, 4, mouse =>
               mouse.species === "mouse" && mouse.energy > 0 && !mouse.nursery &&
               mouse.state !== "In den" && Math.hypot(mouse.x - a.x, mouse.z - a.z) <= 4 &&
               canHuntAt(a, mouse, depthAt))));
         if (!eater) return true;
-        ingest(this.foodTotals, eater, "eggs", eggYield(embryo, eater));
+        ingest(this.foodTotals, eater, "eggs", eggYield(egg, eater));
         fed.add(eater.id);
         this.eggsLost++;
         return false;
@@ -2052,14 +2072,16 @@ export class World {
             stationary = nearest < 0.75;
             if (stationary && Math.abs(a.altitude - eggAltitude) < 0.6 &&
                 Math.floor(a.age) !== Math.floor(a.age - dt)) {
-              eggByEmbryo.get(selected.id)!.health = 0;
-              ingest(this.foodTotals, a, "eggs", eggYield(selected, a));
+              const egg = eggByEmbryo.get(selected.id)!;
+              egg.health = 0;
+              ingest(this.foodTotals, a, "eggs", eggYield(egg, a));
               needState = "Eating eggs";
             }
           }
         }
         const layingMosquito = a.species === "mosquito" && a.reproductive?.mate !== undefined && mosquitoHasFed(a);
-        if (layingMosquito && !threat && !thirsty && !need) {
+        const layingTurtle = a.species === "turtle" && a.reproductive?.mate !== undefined;
+        if ((layingMosquito || layingTurtle) && !threat && !thirsty && !need) {
           const shore = crabShoreTarget(a, this.ponds, depthAt);
           if (shore) {
             need = shore;

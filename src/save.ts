@@ -32,7 +32,7 @@ import { type Species, type Animal, type PlantKind } from "./model.ts";
 import { WORLD_RADIUS } from "./terrain.ts";
 import { initialLandscape, LAND_SIDE } from "./terrain.ts";
 import { initialPonds, MAX_POND_ALGAE, startingAlgae, type Pond } from "./ecology.ts";
-import { ANIMAL_ENERGY_CAPACITY, MAX_PLANT_LIQUID, SEED_FOOD } from "./food-energy.ts";
+import { ANIMAL_ENERGY_CAPACITY, legacyYolkEnergy, MAX_PLANT_LIQUID, SEED_FOOD } from "./food-energy.ts";
 
 export const SAVE_KEY = "evolutio.island.v1";
 export interface Session {
@@ -201,6 +201,7 @@ export function decodeSave(raw: string): Session {
         number(e.duration, 1, 100) &&
         number(e.health, 0, 100) &&
         number(e.concealment, 0, 1) &&
+        (e.yolkEnergy === undefined || number(e.yolkEnergy, 0, ANIMAL_ENERGY_CAPACITY)) &&
         (e.incubationHeat === undefined ||
           (e.embryo.species === "turtle" &&
             number(e.incubationHeat, -10000, 10000))) &&
@@ -803,6 +804,14 @@ export function decodeSave(raw: string): Session {
     if (!w.treeBrowseDamage || typeof w.treeBrowseDamage !== "object" || Array.isArray(w.treeBrowseDamage) ||
         !Object.entries(w.treeBrowseDamage).every(([species, damage]) => Object.hasOwn(SPECIES, species) && number(damage))) fail();
     world.treeBrowseDamage = w.treeBrowseDamage;
+  }
+  for (const egg of world.eggs) {
+    if (egg.yolkEnergy !== undefined) continue;
+    egg.yolkEnergy = legacyYolkEnergy(egg.embryo.species);
+    if (egg.embryo.species === "turtle") {
+      egg.buried = true;
+      egg.concealment = Math.max(egg.concealment, 0.65);
+    }
   }
   if (w.eggsLaidBySpecies !== undefined) {
     const counts = w.eggsLaidBySpecies;

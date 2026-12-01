@@ -184,7 +184,7 @@ export function stepReproduction(
       // Smaller fish broods spread recruitment over more spawning cycles.
       a.species === "fish" ? 3 :
         a.species === "ant" && a.energy < 45 ? Math.ceil(SPECIES.ant.clutchSize / 2) : Infinity,
-      { mate },
+      { mate }, broodInstallment(a),
     )) continue;
     delete state.mate;
     delete state.due;
@@ -274,7 +274,7 @@ export function stepReproduction(
         now - state.isolatedSince >= 50 &&
         depthAt(a.x, a.z) < 0.1
       ) {
-        world.layClutch(a, 2, { clone: true });
+        world.layClutch(a, 2, { clone: true }, 24);
         a.energy -= 24;
         a.cooldown = 40;
         delete state.isolatedSince;

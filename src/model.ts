@@ -200,6 +200,8 @@ export interface Plant {
 }
 
 export interface Egg {
+  /** Share of the laying parent’s food investment, in reserve-energy units. */
+  yolkEnergy?: number;
   incubationHeat?: number;
   concealment: number;
   buried: boolean;
