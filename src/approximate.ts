@@ -34,7 +34,6 @@ import { diseaseTarget, hasBreedingHealth, illnessSpeed, illnessVulnerability, p
 import {
   consumeRemains,
   eatWorms,
-  WORM_NUTRITION,
   DETRITUS_BITE_RATE,
   DETRITUS_NUTRITION,
   type EdibleRemains,
@@ -305,7 +304,7 @@ export function stepApproximateAnimals(
       if (!ate && a.species === "mouse" && g.dietAffinity >= 0.3 && water < 0.1) {
         const bite = eatWorms(soil, dt);
         if (bite > 0) {
-          ingest(w.foodTotals, a, "worms", bite * WORM_NUTRITION);
+          ingest(w.foodTotals, a, "worms", bite * 110);
           a.hydration = Math.min(100, a.hydration + bite * 12);
           a.state = "Foraging worms";
           ate = true;

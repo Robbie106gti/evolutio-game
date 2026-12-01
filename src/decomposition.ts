@@ -69,13 +69,9 @@ export function feedPlantSoil(cell: LandCell, dt: number, tree: boolean) {
 export function availableWorms(cell: LandCell) {
   return Math.max(0, cell.worms - 0.04);
 }
-export const WORM_NUTRITION = 110;
-export function wormBite(available: number, effort: number) {
-  return Math.min(available, effort * 0.025 * Math.min(1, available * 5));
-}
 export function eatWorms(cell: LandCell, dt: number) {
   const available = availableWorms(cell);
-  const bite = wormBite(available, dt);
+  const bite = Math.min(available, dt * 0.025 * Math.min(1, available * 5));
   cell.worms -= bite;
   return bite;
 }

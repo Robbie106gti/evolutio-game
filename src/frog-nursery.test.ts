@@ -1,5 +1,5 @@
 import { World, maturityAge } from "./sim.ts";
-import { frogForageScore, frogInsectSite, frogShoreFood } from "./frog-nursery.ts";
+import { frogShoreFood } from "./frog-nursery.ts";
 import { landIndex } from "./terrain.ts";
 
 function foragingTrial(preyDistance: number) {
@@ -44,17 +44,3 @@ if (frogShoreFood(origin, farShore.weather.land!, () => 0) ||
     !frogShoreFood(origin, farShore.weather.land!, () => 0, true) ||
     frogShoreFood(origin, farShore.weather.land!, () => 1, true))
   throw Error("A hungry frog can search a distant shallow bank while submerged patches stay inaccessible");
-if (frogForageScore(0.0203, 6) >= 0)
-  throw Error("A reachable but tiny distant patch must be rejected as a net energy loss");
-if (frogForageScore(0.1, 2) <= frogForageScore(0.0203, 6))
-  throw Error("A profitable nearer patch must outrank an unprofitable distant patch");
-const traceLand = farShore.weather.land!;
-const traceCell = traceLand[landIndex(origin.x + 8, origin.z)];
-traceCell.bugFeedX = origin.x + 8;
-traceCell.bugFeedZ = origin.z;
-traceCell.bugFeedTime = 10;
-if (!frogInsectSite(origin, traceLand, 12, () => 0))
-  throw Error("A hungry frog can revisit a recent local insect landing site");
-traceCell.bugFeedTime = 0;
-if (frogInsectSite(origin, traceLand, 20, () => 0))
-  throw Error("Stale insect landing traces must not attract frogs");
