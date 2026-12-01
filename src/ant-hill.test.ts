@@ -143,6 +143,30 @@ if (antTripValue(stocked, forager, 12) >= antTripValue(stocked, forager, 3))
 const packed = gatherAntCrop(stocked, forager, {});
 if (packed.source !== "tree seeds" || packed.energy !== 5.6 || stocked.seedFood !== 0 || stocked.liquidFood !== 0.06)
   throw Error("A worker packs finite seeds and leaves the trace of sap on the plant");
+const dangerWorld = new World(52);
+dangerWorld.animals = []; dangerWorld.dens = []; dangerWorld.plants = [];
+const dangerAnt = dangerWorld.addAnimal("grazer", undefined, "ant");
+const dangerHill = dangerWorld.dens.find(d => d.pantry)!;
+Object.assign(dangerHill, { x: -30, z: 25, progress: 1 });
+Object.assign(dangerAnt, { home: dangerHill.id, x: -30, z: 25, age: 30, energy: 80 });
+const dangerFood = dangerWorld.addPlant(undefined, -32, 25, "grass")!;
+const dangerPredator = dangerWorld.addAnimal("hunter", undefined, "snake");
+Object.assign(dangerPredator, { x: -31, z: 25, age: 30, energy: 80 });
+dangerHill.antDanger = { x: -31, z: 25, until: dangerWorld.time + 10, predator: dangerPredator.id };
+dangerAnt.antLoad = { food: "crop", energy: 2, source: dangerFood.id, points: [{ x: -31, z: 25 }] };
+dangerWorld.step(0.1);
+if (dangerHill.antTrail) throw Error("Ants must not re-advertise a witnessed danger route");
+const savedAlarm = decodeSave(encodeSave({ world: dangerWorld, paused: true, rate: 1, selected: 0 }))
+  .world.dens.find(d => d.id === dangerHill.id)?.antDanger;
+if (savedAlarm?.predator !== dangerPredator.id || savedAlarm.until !== dangerHill.antDanger.until)
+  throw Error("A still-active alarm must retain the predator and expiration on reload");
+dangerHill.antDanger.until = dangerWorld.time - 1;
+dangerAnt.antLoad = { food: "crop", energy: 2, source: dangerFood.id, points: [{ x: -31, z: 25 }] };
+dangerWorld.step(0.1);
+if (!dangerHill.antTrail) throw Error("Expired ant danger must allow a route to recover");
+const dangerSave = decodeSave(encodeSave({ world: dangerWorld, paused: true, rate: 1, selected: 0 })).world;
+if (dangerSave.dens.find(d => d.id === dangerHill.id)?.antDanger)
+  throw Error("Expired ant danger should not persist after a save round-trip");
 
 for (const worker of brood.animals.filter(ant => ant.species === "ant")) {
   Object.assign(worker, { energy: 28, x: nest.x, z: nest.z, age: 24 });

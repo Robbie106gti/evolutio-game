@@ -50,6 +50,7 @@ export interface Den {
   x: number;
   z: number;
   progress: number;
+  antDanger?: { x: number; z: number; until: number; predator: number };
 }
 export interface Weather {
   land?: LandCell[];

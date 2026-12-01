@@ -312,6 +312,8 @@ export function decodeSave(raw: string): Session {
       (d.queen !== undefined && (!d.pantry || !id(d.queen) || d.queen >= w.nextId)) ||
       (d.antTrail !== undefined && (!d.pantry || !d.antTrail || !id(d.antTrail.source) ||
         !number(d.antTrail.expires) || !trailPoints(d.antTrail.points))) ||
+      (d.antDanger !== undefined && (!d.pantry || !d.antDanger || !number(d.antDanger.x, -WORLD_RADIUS, WORLD_RADIUS) ||
+        !number(d.antDanger.z, -WORLD_RADIUS, WORLD_RADIUS) || !number(d.antDanger.until) || !id(d.antDanger.predator) || d.antDanger.predator >= w.nextId)) ||
       (d.pantry !== undefined && (!d.pantry || (d.pantry.crop !== undefined && !number(d.pantry.crop)) || !number(d.pantry.carrion) || !number(d.pantry["dead plants"])))
     )
       fail();

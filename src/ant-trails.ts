@@ -1,6 +1,10 @@
 export interface TrailPoint { x: number; z: number }
 export interface AntTrail { source: number; expires: number; points: TrailPoint[] }
 
+export function nearAntDanger(point: TrailPoint, danger: TrailPoint | undefined) {
+  return !!danger && (point.x - danger.x) ** 2 + (point.z - danger.z) ** 2 < 4;
+}
+
 // Record a successful return trip from the food back to the hill. Workers
 // walk the samples in reverse, picking up the trail near their current spot.
 export function markTrail(points: TrailPoint[], pos: TrailPoint) {

@@ -1,4 +1,4 @@
-import { markTrail, nextTrailPoint } from "./ant-trails.ts";
+import { markTrail, nextTrailPoint, nearAntDanger } from "./ant-trails.ts";
 import { crabShoreTarget, turnFromBank } from "./shore-movement.ts";
 import { recordApproach, recordBugStep } from "./bug-routes.ts";
 import { ANIMAL_ENERGY_CAPACITY, NEWBORN_ENERGY, SNAKE_EGG_ENERGY, browseValue, antCropAvailable, antTripValue, gatherAntCrop, worthBrowsing, growSeedFood, growPlantLiquid, harvestPlant, ingestPlantFood, ingest, eggYield, maintenanceRate, mealYield, SEED_FOOD, type FoodTotals, type TreeBrowseDamage } from "./food-energy.ts";
@@ -1652,6 +1652,7 @@ export class World {
         const worker = !!hill?.pantry && hill.progress >= 1 && a.id !== hill.queen;
         if (worker && hill?.antTrail && (hill.antTrail.expires < this.time ||
             !(remainsIds.has(hill.antTrail.source) || (plantById.has(hill.antTrail.source) && antCropAvailable(plantById.get(hill.antTrail.source)!))))) delete hill.antTrail;
+        if (hill?.antDanger && hill.antDanger.until <= this.time) delete hill.antDanger;
         const trail = worker && hill?.antTrail && hill.antTrail.points.some(p =>
           Math.abs(a.x - p.x) < 2 && Math.hypot(a.x - p.x, a.z - p.z) < 2) ? hill.antTrail : undefined;
         const hunter = burstProfile(a.species);
@@ -1736,7 +1737,7 @@ export class World {
             ("genes" in target && (shelteredInAntHill(target) || ((a.species === "frog" || a.species === "spider" || a.species === "scorpion" || a.species === "crocodile" ||
               a.species === "snake" || (a.species === "bird" && target.species === "frog") ||
               target.species === "crocodile" || target.species === "turtle") && !canReachPrey(a, target)))) ||
-            (!("genes" in target) && !(worker ? antCropAvailable(target) : worthBrowsing(target, a.energy, a.species))));
+            (!("genes" in target) && !(worker ? antCropAvailable(target) && !nearAntDanger(target, hill?.antDanger) : worthBrowsing(target, a.energy, a.species))));
         const urgentFood =
           hungry &&
           (!target || invalidTarget || distance > 2) &&
@@ -1802,7 +1803,7 @@ export class World {
           const considerTarget = (b: Plant | Animal) => {
             const d = Math.hypot(b.x - a.x, b.z - a.z);
             if (worker && hill && !("genes" in b)) {
-              if (d >= foodRange) return;
+              if (d >= foodRange || nearAntDanger(b, hill.antDanger)) return;
               const value = antTripValue(b, a, d + Math.hypot(b.x - hill.x, b.z - hill.z));
               if (value > bestBrowse) {
                 bestBrowse = value;
@@ -1899,6 +1900,13 @@ export class World {
           );
 
           threat = urgentThreat ?? threat;
+          if (a.species === "ant" && hill?.antDanger) {
+            const alarmPredator = animalById.get(hill.antDanger.predator);
+            const predatorNearSpot = alarmPredator && alarmPredator.energy > 0 && Math.hypot(alarmPredator.x - hill.antDanger.x, alarmPredator.z - hill.antDanger.z) <= 10;
+            if (alarmPredator && predatorNearSpot && Math.hypot(a.x - hill.antDanger.x, a.z - hill.antDanger.z) <= 10)
+              threat = alarmPredator;
+            else if (!alarmPredator || !predatorNearSpot) delete hill.antDanger;
+          }
           if (previousMouse && !target && !threat && hungry && !rejectedMouse && previousMouse.energy > 0 &&
               !inDen(previousMouse) && !previousMouse.nursery && visiblyMoving(previousMouse) &&
               canReachPrey(a, previousMouse) && Math.sign(a.x - riverX(a.z)) === Math.sign(previousMouse.x - riverX(previousMouse.z)) &&
@@ -2209,6 +2217,7 @@ export class World {
           for (const r of remainsGrid.near(a.x, a.z, reach)) {
             if (a.species === "scorpion" && "kind" in r) continue;
             if (trail && r.id !== trail.source) continue;
+            if (worker && nearAntDanger(r, hill?.antDanger)) continue;
             const d = Math.hypot(a.x - r.x, a.z - r.z);
             const remainingEnergy = (1 - r.decay) * remainsMass(r) * nutrition;
             const score = (smallScavenger ? Math.min(16, remainingEnergy) : 0) - d;
@@ -3296,7 +3305,9 @@ export class World {
               needState = "Carrying food to hill";
               if (a.antLoad.points) markTrail(a.antLoad.points, a);
               if (a.antLoad.energy >= 1 && a.antLoad.source && a.antLoad.points && (remainsIds.has(a.antLoad.source) || plantById.has(a.antLoad.source))) {
-                hill.antTrail = { source: a.antLoad.source, points: a.antLoad.points, expires: this.time + 45 };
+                const exposed = hill.antDanger && a.antLoad.points.some(p => nearAntDanger(p, hill.antDanger));
+                if (!exposed)
+                  hill.antTrail = { source: a.antLoad.source, points: a.antLoad.points, expires: this.time + 45 };
               }
               if (stationary) {
                 pantry[a.antLoad.food] = (pantry[a.antLoad.food] ?? 0) + a.antLoad.energy;
@@ -3748,6 +3759,24 @@ export class World {
             if (prey.energy <= 0) {
               prey.deathCause = "predation";
               prey.killedBy = a.id;
+              // Ants that witness a nestmate being taken remember the actual
+              // predator for their next sensing pass. This is deliberately a
+              // short-range, per-animal response: it diverts a local trail
+              // without granting the colony permanent predator immunity.
+              if (prey.species === "ant") {
+                const hill = prey.home ? denById.get(prey.home) : undefined;
+                const witnesses = hill ? animalGrid.near(prey.x, prey.z, 8).filter(witness =>
+                  witness.species === "ant" && witness.id !== prey.id && witness.home === prey.home && witness.energy > 0 &&
+                  Math.hypot(witness.x - prey.x, witness.z - prey.z) <= 8) : [];
+                if (hill && witnesses.length) {
+                  if (hill.antTrail?.points.some(p => nearAntDanger(p, prey))) delete hill.antTrail;
+                  hill.antDanger = { x: prey.x, z: prey.z, until: this.time + 24, predator: a.id };
+                  for (const witness of witnesses) {
+                    witness.sensedThreat = a.id;
+                    witness.nextSenseAt = 0;
+                  }
+                }
+              }
               if (a.species === "frog" && isInsect(prey.species)) a.restTimer = 4;
               if (hunter || ambusher) {
                 a.mealEnergy = mealYield(prey, a);
