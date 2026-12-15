@@ -1,7 +1,7 @@
 import { Color, MathUtils, SRGBColorSpace, type InstancedMesh } from "three";
 import { type animalAppearance, footPose } from "./appearance.ts";
 import type { AnimalPart } from "./aquatic-models.ts";
-import type { MammalDetail } from "./animal-view.ts";
+import type { AnimalDetail } from "./animal-view.ts";
 import { lifespan, maturityAge } from "./biology.ts";
 import type { Animal } from "./model.ts";
 import { mouseAppearance } from "./mouse-appearance.ts";
@@ -10,7 +10,9 @@ import type { animalPose } from "./state-visuals.ts";
 const ink = new Color("#2a2021"),
   milk = new Color("#fff0d7"),
   silver = new Color("#cecac1"),
-  skin = new Color("#d89788"),
+  skin = new Color("#e38f86"),
+  jade = new Color("#94c968"),
+  amber = new Color("#f0af4b"),
   illness = new Color("#88937c"),
   glint = new Color("#ffffff");
 const sides = [-1, 1];
@@ -40,8 +42,8 @@ export function mammalCoat(a: Animal) {
   const wolf = a.species === "wolf",
     fox = a.species === "fox";
   return new Color().setHSL(
-    (wolf ? 0.095 : fox ? 0.052 : 0.078) + g.hue * (fox ? 0.28 : 0.5),
-    wolf ? 0.105 : fox ? 0.76 : 0.44,
+    (wolf ? 0.59 : fox ? 0.052 : 0.078) + g.hue * (fox ? 0.28 : 0.5),
+    wolf ? 0.155 : fox ? 0.76 : 0.44,
     (wolf ? 0.49 : 0.48) + (g.furShade - 0.46) * 0.5,
     SRGBColorSpace,
   );
@@ -52,7 +54,7 @@ export function mammalModel(
   part: AnimalPart,
   meshes: Record<string, InstancedMesh>,
   pose: ReturnType<typeof animalPose>,
-  detail: MammalDetail,
+  detail: AnimalDetail,
   coat: Color,
   look: ReturnType<typeof animalAppearance>,
   clock = a.age,
@@ -62,7 +64,6 @@ export function mammalModel(
     wolf = a.species === "wolf",
     cat = a.species === "cat",
     mouse = a.species === "mouse",
-    canine = fox || wolf,
     asleep = a.state === "Sleeping";
   const close = detail === "close",
     outline = detail === "outline";
@@ -81,21 +82,24 @@ export function mammalModel(
     .lerp(milk, (fox ? 0.81 : mouse ? 0.32 : 0.55) + elder * 0.12);
   const dark = coat.clone().multiplyScalar(mouse ? 0.29 : 0.46);
   const sock = fox ? ink : dark;
-  const phase = pose.phase,
+  const phase = pose.phase * (mouse ? 1.53 : wolf ? 0.88 : 1),
     moving = pose.moving;
   const breath =
     1 + (outline ? 0 : Math.sin(clock * (asleep ? 1.9 : 3.8) + a.id) * 0.018);
   const body =
-    (canine ? 0.625 : 0.55) * (0.36 + 0.64 * g.length) * (1 - 0.1 * youth);
-  const radius = (mouse ? 0.315 : wolf ? 0.361 : 0.31) * look.coat;
+    (wolf ? 0.69 : fox ? 0.625 : mouse ? 0.5 : 0.59) *
+    (0.36 + 0.64 * g.length) *
+    (1 - 0.1 * youth);
+  const radius =
+    (mouse ? 0.292 : wolf ? 0.354 : cat ? 0.268 : 0.31) * look.coat;
   const h = asleep
     ? radius * 0.95
     : radius +
-      (mouse ? 0.125 : canine ? 0.335 : 0.265) *
+      (mouse ? 0.073 : wolf ? 0.423 : fox ? 0.335 : 0.312) *
         g.limbs *
         (1 - 0.26 * youth - 0.72 * newborn - 0.26 * elder);
-  const head = look.head * (mouse ? 0.285 : cat ? 0.306 : 0.302);
-  const headX = asleep ? body * 0.54 : body * 0.91;
+  const head = look.head * (mouse ? 0.25 : cat ? 0.29 : wolf ? 0.32 : 0.302);
+  const headX = asleep ? body * 0.54 : body * (wolf ? 1.02 : 0.91);
   // Keep short-legged young and low-headed elders above the soil when
   // the shared drinking or feeding pose pitches the whole animal forward.
   const headY = asleep
@@ -103,24 +107,27 @@ export function mammalModel(
     : Math.max(
         head * 0.88 - headX * pose.pitch,
         h +
-          (mouse ? 0.064 : 0.217) * (1 - newborn) -
+          (mouse ? 0.018 : wolf ? 0.156 : 0.217) * (1 - newborn) +
+          (moving && !fox ? Math.sin(phase * 2) * growth.stride * 0.018 : 0) -
           0.135 * elder -
           pose.headDip,
       );
   const headZ = asleep ? 0.29 : 0;
   const nose =
-    head * (mouse ? 1.21 : cat ? 1.08 : fox ? 1.54 : 1.48) * growth.muzzle;
-  const mouthX = headX + nose;
+    head * (mouse ? 1.4 : cat ? 1.03 : fox ? 1.54 : 1.66) * growth.muzzle;
+  const mouthX =
+    headX + nose + (mouse && !asleep ? 0.011 * Math.sin(pose.beat * 2) : 0);
   const bodyLength = asleep ? body * 0.84 : body;
   const width = (asleep ? 1.26 : 1) * radius;
   const patchCount = mouseTraits?.patches ?? Math.floor(g.markings * 5);
   if (close)
     meshes.coat.geometry
       .getAttribute("pattern")
-      .setXY(
+      .setXYZ(
         meshes.coat.count,
         patchCount,
         mouseTraits?.patch ?? g.patternScale,
+        cat ? 1 : wolf ? 2 : 0,
       );
   part(
     close ? meshes.coat : round,
@@ -134,42 +141,42 @@ export function mammalModel(
   );
   part(round, headX, headY, headZ, head, head * 0.94, head, coat);
   const earSize = growth.ears * (mouseTraits?.ear ?? look.ear);
-  const earHeight =
-    (mouse ? 0.206 : cat ? 0.265 : fox ? 0.35 : 0.265) * earSize;
-  const earX = headX - head * 0.27,
+  const earHeight = (mouse ? 0.21 : cat ? 0.366 : fox ? 0.35 : 0.39) * earSize;
+  const earX = headX - head * (cat ? 0.09 : 0.27),
     earY = headY + head * 0.69 + earHeight * (mouse ? 0.18 : 0.26);
   const twitch =
     close && !asleep
       ? Math.max(0, Math.sin(clock * 2.1 + a.id)) ** 16 * 0.18
       : 0;
   for (const side of sides) {
-    const z = headZ + side * head * 0.66,
+    const z = headZ + side * head * (mouse ? 0.79 : 0.66),
       tilt = side * (0.29 + twitch);
+    const yaw = mouse ? -side * 0.66 : cat ? -side * 0.38 : 0;
     part(
       mouse ? round : ear,
       earX,
       earY,
       z,
-      mouse ? 0.15 * earSize : 0.138,
+      mouse ? 0.093 * earSize : cat ? 0.119 : 0.138,
       earHeight,
-      mouse ? 0.105 * earSize : 0.146,
-      mouse ? pale : sock,
+      mouse ? 0.196 * earSize : cat ? 0.162 : 0.146,
+      mouse ? coat : sock,
       tilt,
-      0,
+      yaw,
       0.2,
     );
     if (close)
       part(
-        round,
-        earX + (mouse ? 0.076 * earSize : 0.046),
+        mouse || fox ? round : ear,
+        earX + (mouse ? 0.052 * earSize : fox ? 0.046 : 0.05),
         earY - 0.012,
-        z + side * 0.019,
-        mouse ? 0.086 * earSize : 0.031,
-        earHeight * (mouse ? 0.73 : 0.31),
-        mouse ? 0.069 * earSize : 0.071,
-        skin,
+        z + side * (mouse ? 0.049 * earSize : 0.019),
+        mouse ? 0.057 * earSize : fox ? 0.031 : 0.079,
+        earHeight * (mouse ? 0.79 : fox ? 0.31 : 0.75),
+        mouse ? 0.15 * earSize : fox ? 0.071 : 0.11,
+        wolf ? pale : skin,
         tilt,
-        0,
+        yaw,
         0.2,
       );
   }
@@ -178,22 +185,25 @@ export function mammalModel(
     if (!asleep) {
       part(
         round,
-        headX * 0.72,
+        headX * (wolf ? 0.69 : 0.72),
         (headY + h) * 0.5,
         0,
-        head * 1.04,
-        head * (wolf ? 1.4 : 1.17),
-        radius * (wolf ? 1.05 : 0.9),
+        head * (wolf ? 1.34 : 1.04),
+        head * (wolf ? 1.11 : mouse ? 0.9 : 1.17),
+        radius * (wolf ? 0.93 : 0.9),
         coat,
+        0,
+        0,
+        wolf ? 0.47 : 0,
       );
       part(
         round,
-        headX * 0.84,
+        headX * (wolf ? 0.88 : 0.84),
         h - 0.07,
         0,
         head * 0.68,
         radius * 0.85,
-        radius * 0.76,
+        radius * (wolf ? 0.93 : 0.76),
         pale,
         0,
         0,
@@ -211,7 +221,18 @@ export function mammalModel(
         width * 0.75,
         pale,
       );
-    if (!close)
+    if (!close && wolf)
+      part(
+        round,
+        -body * 0.09,
+        h + radius * 0.54,
+        0,
+        bodyLength * 0.8,
+        radius * 0.5,
+        width * 0.8,
+        dark,
+      );
+    else if (!close)
       for (let j = 0; j < patchCount; j++) {
         const u = (j - (patchCount - 1) * 0.5) * 0.29;
         part(
@@ -219,16 +240,16 @@ export function mammalModel(
           u * bodyLength,
           h + radius * breath * Math.sqrt(1 - u * u) * 0.926,
           0,
-          (mouse ? 0.113 : 0.082) * (mouseTraits?.patch ?? 1),
+          (mouse ? 0.113 : cat ? 0.045 : 0.082) * (mouseTraits?.patch ?? 1),
           0.034,
-          width * (mouse ? 0.55 : 0.41),
+          width * (mouse ? 0.55 : cat ? 0.68 : 0.41),
           dark,
           0,
           0,
           -u * 0.52,
         );
       }
-    const eye = head * 0.171 * look.eye,
+    const eye = head * (mouse ? 0.23 : cat ? 0.21 : 0.171) * look.eye,
       blink = asleep
         ? 1
         : Math.max(newborn, Math.max(0, Math.cos(1.81 * clock + a.id)) ** 120);
@@ -239,54 +260,139 @@ export function mammalModel(
         eyeZ = headZ + side * head * 0.681;
       part(round, eyeX, eyeY, eyeZ, eye, eye * (1.15 - blink), eye, ink);
       if (close) {
+        if ((cat || wolf) && !asleep) {
+          const open = eye * (1 - 0.99 * blink);
+          part(
+            round,
+            eyeX + eye * 0.59,
+            eyeY,
+            eyeZ + side * eye * 0.59,
+            eye * 0.28,
+            open * 0.91,
+            eye * 0.85,
+            cat ? jade : amber,
+            0,
+            -side * 0.79,
+          );
+          part(
+            round,
+            eyeX + eye * 0.74,
+            eyeY,
+            eyeZ + side * eye * 0.74,
+            eye * 0.17,
+            open * 0.86,
+            eye * (cat ? 0.31 : 0.55),
+            ink,
+            0,
+            -side * 0.79,
+          );
+        }
         if ((cat || mouse) && !asleep) {
-          for (const tilt of [-0.13, 0.13])
+          for (const tilt of [-0.22, 0, 0.22])
             part(
-              round,
-              headX + head * 0.76,
-              headY - head * 0.23,
-              side * head * 0.93,
-              0.005,
-              0.005,
-              head * 0.56,
+              meshes.round,
+              headX + nose * 0.85,
+              headY - head * 0.22,
+              side * head * 0.88,
+              0.006,
+              0.006,
+              head * 0.72,
               milk,
               side * tilt,
-              -side * 0.22,
+              -side * 0.16,
             );
         }
         part(
           round,
-          eyeX + eye * 0.61,
+          eyeX + eye * (wolf || cat ? 0.83 : 0.61),
           eyeY + eye * 0.41,
-          eyeZ + side * eye * 0.64,
+          eyeZ + side * eye * (wolf || cat ? 0.75 : 0.64),
           eye * 0.27,
           eye * 0.27 * (1 - 0.99 * blink),
           eye * 0.27,
-          glint,
+          asleep ? ink : glint,
         );
-        part(
-          round,
-          eyeX - head * 0.09,
-          eyeY + head * 0.3,
-          eyeZ - side * head * 0.03,
-          head * 0.17,
-          head * 0.062,
-          head * 0.087,
-          muzzle,
-          0,
-          0,
-          -0.2,
-        );
-        part(
-          round,
-          headX + head * 0.31,
-          headY - head * 0.27,
-          headZ + side * head * 0.55,
-          head * 0.65,
-          head * 0.375,
-          head * 0.42,
-          muzzle,
-        );
+        if (cat) {
+          // Tabby temples and the two soft muzzle pads.
+          for (const i of [-1, 1])
+            part(
+              round,
+              headX + head * 0.17,
+              headY + head * i * 0.12,
+              headZ + side * head * 0.94,
+              head * 0.34,
+              head * 0.061,
+              head * 0.066,
+              dark,
+              0,
+              side * 0.19,
+              -0.25,
+            );
+          part(
+            round,
+            headX + nose * 0.81,
+            headY - head * 0.24,
+            headZ + side * head * 0.22,
+            head * 0.285,
+            head * 0.254,
+            head * 0.293,
+            muzzle,
+          );
+        }
+        if (wolf || fox)
+          part(
+            round,
+            eyeX - head * 0.09,
+            headY + head * (wolf ? 0.38 : 0.3),
+            eyeZ - side * head * 0.03,
+            head * (wolf ? 0.19 : 0.17),
+            head * 0.062,
+            head * 0.087,
+            muzzle,
+            0,
+            0,
+            -0.2,
+          );
+        if (wolf) {
+          // Sweep each cheek back into a pointed ruff.
+          part(
+            round,
+            headX - head * 0.08,
+            headY - head * 0.3,
+            headZ + side * head * 0.76,
+            head * 0.88,
+            head * 0.31,
+            head * 0.27,
+            pale,
+            0,
+            side * 0.19,
+            0.17,
+          );
+          part(
+            ear,
+            headX - head * 0.52,
+            headY - head * 0.34,
+            headZ + side * head * 0.803,
+            head * 0.26,
+            head * 1.34,
+            head * 0.21,
+            pale,
+            side * 0.25,
+            side * 0.44,
+            1.83,
+          );
+        }
+        if (wolf || fox)
+          part(
+            round,
+            headX + head * 0.31,
+            headY - head * 0.27,
+            headZ + side * head * 0.55,
+            head * (wolf ? 0.76 : 0.65),
+            head * (wolf ? 0.29 : 0.375),
+            head * 0.42,
+            muzzle,
+          );
       }
     }
     part(
@@ -295,8 +401,8 @@ export function mammalModel(
       headY - head * 0.19,
       headZ,
       nose * 0.446,
-      head * 0.359,
-      head * 0.476,
+      head * (mouse ? 0.283 : cat ? 0.29 : wolf ? 0.322 : 0.359),
+      head * (mouse ? 0.36 : 0.476),
       muzzle,
     );
     part(
@@ -304,10 +410,10 @@ export function mammalModel(
       mouthX,
       headY - head * 0.093,
       headZ,
-      head * 0.208,
-      head * 0.16,
-      head * 0.201,
-      mouse ? skin : ink,
+      head * (cat ? 0.125 : mouse ? 0.155 : 0.208),
+      head * (cat ? 0.101 : 0.16),
+      head * (cat ? 0.144 : 0.201),
+      mouse || cat ? skin : ink,
     );
   }
 
@@ -321,13 +427,13 @@ export function mammalModel(
         round,
         -Math.cos(angle) * bodyLength,
         r + 0.025,
-        -Math.sin(angle) * width,
+        (fox ? -1 : 1.18) * Math.sin(angle) * width,
         outline ? 0.33 : 0.164,
         r,
         r,
-        fox && j === 0 ? pale : coat,
+        mouse ? skin : cat && j % 2 === 0 ? dark : fox && j === 0 ? pale : coat,
         0,
-        Math.PI / 2 - angle,
+        (fox ? 1 : -1) * (Math.PI / 2 - angle),
       );
     }
     return { x: mouthX, y: headY - head * 0.093 };
@@ -336,13 +442,41 @@ export function mammalModel(
   const tailLength =
     growth.tail *
     (mouseTraits?.tail ?? 1) *
-    (mouse ? 1.03 : cat ? 0.94 : 0.887);
+    (mouse ? 1.23 : cat ? 0.94 : wolf ? 0.98 : 0.887);
   const sway =
     Math.sin(phase * 0.5) * 0.12 +
     (moving ? 0 : Math.sin(clock * 1.83 + a.id) * 0.06);
   const tailRadius = mouse ? 0.039 : cat ? 0.068 : fox ? 0.159 : 0.124;
-  if (close) {
-    const lift = cat ? -0.89 : mouse ? 0.39 : wolf ? 0.47 : elder * 0.49;
+  if (close && cat) {
+    const drop = pose.stalking ? 1.24 : pose.sprinting ? 0.92 : 0.48 * elder;
+    part(
+      meshes.catTail,
+      -body * 0.74,
+      h,
+      0,
+      tailLength,
+      tailLength,
+      1,
+      coat,
+      2 * sway,
+      sway,
+      drop,
+    );
+  } else if (close && mouse) {
+    part(
+      meshes.mouseTail,
+      -body * 0.75,
+      h,
+      0,
+      tailLength,
+      (h - 0.043) / 0.33,
+      1,
+      skin,
+      0,
+      sway,
+    );
+  } else if (close) {
+    const lift = wolf ? 0.57 : elder * 0.49;
     const pitch = Math.min(
       lift,
       Math.asin(Math.min(1, (h - 0.05) / tailLength)),
@@ -357,7 +491,7 @@ export function mammalModel(
         tailLength,
         thickness,
         thickness,
-        fox && mesh === meshes.tip ? milk : mouse ? skin : coat,
+        mesh === meshes.tip ? (fox ? milk : dark) : coat,
         0,
         sway,
         pitch,
@@ -416,19 +550,22 @@ export function mammalModel(
     for (const front of sides) {
       const x = front * body * 0.545,
         z = side * radius * 0.65;
-      const beat = phase + (front === side ? Math.PI : 0);
+      const beat =
+        phase +
+        (front === side ? Math.PI : 0) +
+        (cat && front === 1 && !pose.sprinting ? 1.18 : 0);
       const reach = moving ? growth.stride : 0;
       const foot = footPose(
         beat,
-        0.239 * g.stride * pose.reach * reach,
-        0.147 * reach,
+        (mouse ? 0.135 : wolf ? 0.293 : 0.239) * g.stride * pose.reach * reach,
+        (mouse ? 0.082 : cat ? 0.17 : 0.147) * reach,
       );
       if (pose.digging && front === 1) {
         foot.x = Math.cos(pose.beat + side) * 0.22;
         foot.y = Math.max(0, Math.sin(pose.beat + side)) * 0.18;
       }
       const px = x + foot.x + front * 0.04,
-        py = 0.065 + foot.y;
+        py = (mouse ? 0.037 : 0.065) + foot.y;
       if (outline) {
         part(
           round,
@@ -452,9 +589,9 @@ export function mammalModel(
         (x + kx) / 2,
         (h + ky) / 2,
         z,
-        0.126,
+        mouse ? (front === 1 ? 0.069 : 0.145) : cat ? 0.103 : 0.126,
         Math.hypot(x - kx, h - ky) * 0.5 + 0.102,
-        0.115,
+        mouse && front === 1 ? 0.057 : cat ? 0.09 : 0.115,
         coat,
         0,
         0,
@@ -465,15 +602,24 @@ export function mammalModel(
         (kx + px) / 2,
         (ky + py) / 2,
         z,
-        0.074,
+        mouse ? 0.043 : cat ? 0.06 : 0.074,
         Math.hypot(kx - px, ky - py) * 0.5 + 0.064,
-        0.071,
-        sock,
+        mouse ? 0.042 : cat ? 0.06 : 0.071,
+        mouse ? skin : cat ? coat : sock,
         0,
         0,
         Math.atan2(px - kx, ky - py),
       );
-      part(round, px + 0.04, py, z, 0.114, 0.068, 0.084, sock);
+      part(
+        round,
+        px + 0.04,
+        py,
+        z,
+        mouse ? (front === 1 ? 0.08 : 0.117) : wolf ? 0.138 : 0.114,
+        mouse ? 0.037 : 0.068,
+        mouse ? 0.053 : wolf ? 0.105 : 0.084,
+        mouse ? skin : cat || wolf ? pale : sock,
+      );
     }
   return { x: mouthX, y: headY - head * 0.093 };
 }

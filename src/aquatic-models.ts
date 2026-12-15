@@ -1,6 +1,14 @@
-import type * as THREE from "three";
+import * as THREE from "three";
 import type { Animal } from "./model.ts";
 import { animalPose } from "./state-visuals.ts";
+
+import { lifespan, maturityAge } from "./biology.ts";
+
+const shellGreen = new THREE.Color("#506239"),
+  shellGold = new THREE.Color("#e5b968"),
+  sage = new THREE.Color("#89907c"),
+  pupil = new THREE.Color("#241e1c"),
+  gleam = new THREE.Color("#fffbee");
 
 export type AnimalPart = (
   mesh: THREE.InstancedMesh,
@@ -29,14 +37,17 @@ export function aquaticModel(
   light: THREE.Color,
   dark: THREE.Color,
   swimming = false,
+  close = false,
+  clock = a.age,
 ) {
-  const { round, limb, angular } = meshes,
+  const { limb, angular } = meshes,
+    round = close && a.species === "turtle" ? meshes.smooth : meshes.round,
     g = a.genes,
-    pose = animalPose(a);
+    pose = animalPose(a, clock);
   const asleep = a.state === "Sleeping",
     motion = pose.moving ? 1 : 0;
   const wave = Math.sin(pose.phase) * motion;
-  const breath = 1 + Math.sin(a.age * 1.8) * (asleep ? 0.02 : 0.008);
+  const breath = 1 + Math.sin(clock * 1.8) * (asleep ? 0.02 : 0.008);
   let headX = 0.55 * g.length,
     headY = 0.35 - pose.headDip * 0.45;
   const eye = (x: number, y: number, z: number) => {
@@ -108,8 +119,8 @@ export function aquaticModel(
       footY,
       footZ,
       0.12,
-      0.035,
-      0.075,
+      croc ? 0.035 : 0.052,
+      croc ? 0.075 : 0.098,
       dark,
       0,
       -side * 0.22,
@@ -272,59 +283,138 @@ export function aquaticModel(
         dark,
       );
   } else if (a.species === "turtle") {
-    const tuck = asleep ? 0.5 : 1;
-    headX = 0.62 * g.length * tuck;
-    part(round, 0, 0.17, 0, 0.56 * g.length, 0.1, 0.47, light);
-    part(round, -0.04, 0.36, 0, 0.59 * g.length, 0.36 * breath, 0.5, dark);
-    // Raised scutes follow the dome instead of floating spikes.
-    for (const row of [-1, 0, 1])
-      for (let j = 0; j < 3; j++)
+    const youth = 1 - THREE.MathUtils.smoothstep(a.age, 0, maturityAge(a));
+    const elder = THREE.MathUtils.smoothstep(a.age / lifespan(a), 0.74, 1);
+    const dome = (0.462 - 0.125 * youth + 0.04 * elder) * breath;
+    const length = g.length * (0.62 - 0.042 * youth);
+    const shell = dark
+      .clone()
+      .lerp(shellGreen, 0.54 + g.markings * 0.22)
+      .lerp(sage, elder * 0.62);
+    const rim = light.clone().lerp(shellGold, 0.64);
+    const neck = asleep ? 0 : (0.155 + wave * 0.022) * (1 - elder * 0.39);
+    headX = length * (asleep ? 0.82 : 0.96) + neck;
+    headY = asleep
+      ? 0.21
+      : 0.344 - pose.headDip * 0.54 - elder * 0.042 + wave * 0.016;
+    const head = 1 + 0.16 * youth;
+    part(round, -0.035, 0.184, 0, length, 0.115, 0.497, rim);
+    part(round, -0.035, 0.267, 0, length * 1.07, 0.082, 0.544, shell);
+    part(round, -0.035, 0.299, 0, length * 1.05, 0.066, 0.535, rim);
+    if (close) part(meshes.shell, -0.035, 0.305, 0, length, dome, 0.505, shell);
+    else
+      part(
+        round,
+        -0.035,
+        0.305 + dome * 0.21,
+        0,
+        length,
+        dome * 0.79,
+        0.505,
+        shell,
+      );
+    part(
+      round,
+      headX - 0.162,
+      (headY + 0.245) / 2,
+      0,
+      0.272,
+      0.122,
+      0.13,
+      coat,
+      0,
+      0,
+      (headY - 0.245) * 3,
+    );
+    part(round, headX, headY, 0, 0.21 * head, 0.166 * head, 0.174 * head, coat);
+    part(
+      round,
+      headX + 0.056 * head,
+      headY - 0.069 * head,
+      0,
+      0.167 * head,
+      0.089 * head,
+      0.153 * head,
+      light,
+    );
+    for (const side of [-1, 1]) {
+      if (close) {
+        const z = side * head;
+        const open = asleep
+          ? 0.12
+          : 1 - Math.max(0, Math.cos(clock * 1.4 + a.id)) ** 100 * 0.9;
         part(
           round,
-          (-0.3 + j * 0.27) * g.length,
-          0.65 - Math.abs(row) * 0.1,
-          row * 0.26,
-          0.16 * g.length,
-          0.055,
-          0.15,
-          coat,
+          headX - 0.049 * head,
+          headY - 0.018 * head,
+          z * 0.157,
+          0.099 * head,
+          0.022 * head,
+          0.019 * head,
+          rim,
+          0,
+          -side * 0.23,
+          0.16,
         );
-    part(round, headX - 0.15, headY, 0, 0.25 * tuck, 0.12, 0.14, coat);
-    part(round, headX, headY + 0.02, 0, 0.19, 0.14, 0.16, light);
-    for (const side of [-1, 1]) {
-      eye(headX + 0.09, headY + 0.075, side * 0.13);
+        part(
+          round,
+          headX + 0.082 * head,
+          headY + 0.038 * head,
+          z * 0.15,
+          0.049 * head,
+          0.056 * head * open,
+          0.042 * head,
+          pupil,
+        );
+        part(
+          round,
+          headX + 0.101 * head,
+          headY + 0.058 * head * open,
+          z * 0.184,
+          0.014,
+          0.014 * open,
+          0.012,
+          asleep ? pupil : gleam,
+        );
+        part(
+          round,
+          headX + 0.202 * head,
+          headY + 0.015 * head,
+          z * 0.043,
+          0.012,
+          0.013,
+          0.012,
+          shell,
+        );
+      } else eye(headX + 0.09 * head, headY + 0.04 * head, side * 0.15 * head);
       for (const end of [-1, 1]) {
         if (pose.moving && !swimming) {
           walkingLeg(side, end, false);
           continue;
         }
+        // Pivot at the shoulder. Opposite pairs stroke together, folding
+        // slightly on the return so the foot traces a loop in the water.
+        const stroke = pose.phase * 0.73 + (side === end ? Math.PI : 0);
+        const paddle = swimming && !asleep && pose.moving;
+        const angle = end * 0.64 + (paddle ? Math.sin(stroke) * 0.76 : 0);
+        const span = (asleep ? 0.126 : 0.249) * g.limbs;
+        const lift = paddle ? Math.cos(stroke) * 0.084 : 0;
         part(
           round,
-          end * 0.34 * g.length,
-          0.12,
-          side * (asleep ? 0.32 : 0.46),
-          0.25 * g.limbs,
-          0.08,
-          0.14,
+          end * length * 0.49 + span * Math.sin(angle) * 0.7,
+          asleep ? 0.143 : swimming ? 0.215 + lift : 0.093,
+          side * (0.298 + span * Math.cos(angle) * 0.7),
+          0.132,
+          0.085,
+          span * 1.44,
           coat,
-          0,
-          side * (0.45 + wave * end * 0.25),
+          -side * lift * 4,
+          side * angle,
         );
       }
     }
-    part(
-      angular,
-      -0.65 * g.length,
-      0.12,
-      0,
-      0.08,
-      0.28,
-      0.08,
-      coat,
-      0,
-      0,
-      Math.PI / 2,
-    );
+    part(round, -length, 0.174, 0, 0.164, 0.065, 0.074, coat, 0, 0, 0.22);
+    headX += 0.22 * head - 0.3;
   } else {
     headX = 0.4 * g.length;
     headY = 0.36 - pose.headDip * 0.4;

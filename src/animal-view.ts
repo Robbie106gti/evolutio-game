@@ -10,8 +10,8 @@ import { SPECIES } from "./species.ts";
 import { growthScale } from "./biology.ts";
 import type { Animal } from "./model.ts";
 
-export const CLOSE_MAMMALS = 24;
-export type MammalDetail = "outline" | "standard" | "close";
+export const CLOSE_ANIMALS = 24;
+export type AnimalDetail = "outline" | "standard" | "close";
 
 // Reuse this padded view between worker snapshots. The extra margin covers
 // short camera moves, terrain relief, shadows and interpolated movement.
@@ -72,7 +72,9 @@ export class AnimalView {
     this.candidates.length = 0;
     if (pixelsPerUnit < 9) return;
     for (const a of animals) {
-      if (SPECIES[a.species].family !== "mammal" || !this.visible(a)) continue;
+      if (SPECIES[a.species].family !== "mammal" && a.species !== "turtle")
+        continue;
+      if (!this.visible(a)) continue;
       const pixels = this.size(a);
       if (pixels < 30 && (a.id !== selected || pixels < 10)) continue;
       const distance = (a.x - target.x) ** 2 + (a.z - target.z) ** 2;
@@ -82,7 +84,7 @@ export class AnimalView {
       });
     }
     this.candidates.sort((a, b) => b.score - a.score);
-    for (let i = 0; i < Math.min(CLOSE_MAMMALS, this.candidates.length); i++)
+    for (let i = 0; i < Math.min(CLOSE_ANIMALS, this.candidates.length); i++)
       this.close.add(this.candidates[i].id);
   }
 
@@ -108,7 +110,7 @@ export class AnimalView {
     );
   }
 
-  detail(a: Animal): MammalDetail {
+  detail(a: Animal): AnimalDetail {
     if (this.zoom < 9) return "outline";
     return this.close.has(a.id)
       ? "close"

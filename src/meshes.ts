@@ -1,7 +1,8 @@
 import { overviewModel } from "./overview-models.ts";
 import { aquaticModel, hasAquaticModel } from "./aquatic-models.ts";
-import { coatPattern, tailGeometry } from "./mammal-geometry.ts";
-import { CLOSE_MAMMALS } from "./animal-view.ts";
+import { coatPattern, curvedTail, tailGeometry } from "./mammal-geometry.ts";
+import { shellPattern } from "./turtle-geometry.ts";
+import { CLOSE_ANIMALS } from "./animal-view.ts";
 import { mammalCoat, mammalModel } from "./mammal-models.ts";
 import type { AnimalView } from "./animal-view.ts";
 import type { Carcass } from "./decomposition.ts";
@@ -209,9 +210,12 @@ export class OrganismMeshes {
     };
     this.animal = {
       round: mesh(this.detailedRound, "#ffffff", 14000, false),
-      coat: mesh(rounded(3), "#ffffff", CLOSE_MAMMALS, false),
-      tail: mesh(tailGeometry(false), "#ffffff", CLOSE_MAMMALS, false),
-      tip: mesh(tailGeometry(true), "#ffffff", CLOSE_MAMMALS, false),
+      coat: mesh(rounded(3), "#ffffff", CLOSE_ANIMALS, false),
+      catTail: mesh(curvedTail(true), "#ffffff", CLOSE_ANIMALS, false),
+      mouseTail: mesh(curvedTail(false), "#ffffff", CLOSE_ANIMALS, false),
+      shell: mesh(new THREE.SphereGeometry(1, 32, 14, 0, Math.PI*2, 0, Math.PI/2), "#ffffff", CLOSE_ANIMALS, false),
+      tail: mesh(tailGeometry(false), "#ffffff", CLOSE_ANIMALS, false),
+      tip: mesh(tailGeometry(true), "#ffffff", CLOSE_ANIMALS, false),
       smooth: mesh(rounded(3), "#ffffff", 1536, false),
       ear: mesh(new THREE.ConeGeometry(1, 1, 12), "#ffffff", 64, false),
       angular: mesh(cone(), "#ffffff", 4000),
@@ -221,6 +225,8 @@ export class OrganismMeshes {
     // attribute before WebGL caches the instance layout for the first time.
     for (const batch of Object.values(this.animal)) batch.setColorAt(0, this.color);
     coatPattern(this.animal.coat);
+    (this.animal.catTail.material as THREE.MeshStandardMaterial).vertexColors = true;
+    shellPattern(this.animal.shell);
     this.plant = {
       grass: mesh(plantGeometry("grass"), "#ffffff", PLANT_INSTANCE_CAPACITY),
       bush: mesh(plantGeometry("bush"), "#ffffff", PLANT_INSTANCE_CAPACITY),
@@ -541,7 +547,7 @@ export class OrganismMeshes {
       const mammal = profile.family === "mammal";
       const look = animalAppearance(a);
       const size = g.size * growthScale(a) * profile.size * 0.85;
-      const clock = view === "gallery" && mammal ? now : a.age;
+      const clock = view === "gallery" && (mammal || a.species === "turtle") ? now : a.age;
       const pose = animalPose(a, clock);
       const { moving, phase } = pose;
       const swing = moving ? Math.sin(phase) * 0.45 * g.stride * pose.reach : 0;
@@ -647,11 +653,7 @@ export class OrganismMeshes {
             0.15, 0.13, 0.11, j === 4 ? dark : coat);
         continue;
       }
-      if (a.state === "Sleeping" && hasAquaticModel(a)) {
-        aquaticModel(a, part, this.animal, this.eyes, coat, light, dark);
-        continue;
-      }
-      if (!mammal && a.state === "Sleeping") {
+      if (!mammal && a.state === "Sleeping" && !hasAquaticModel(a)) {
         const breath = 1 + Math.sin(a.age * 1.8) * 0.025;
         const eye = (x: number, y: number, z: number) =>
           part(this.eyes, x, y, z, 0.075, 0.012, 0.025, dark);
@@ -744,7 +746,10 @@ export class OrganismMeshes {
           dark,
           (a.species === "turtle" || a.species === "crocodile") &&
             (depthAt?.(a.x, a.z) ?? 0) > 0.2,
+          view === "gallery" || (a.species === "turtle" && view?.detail(a) === "close"),
+          clock,
         ));
+        if (a.state === "Sleeping") continue;
       } else if (a.species === "snake") {
         headX = 0.8 * g.length;
         // A snake draws prey in, then swallows in a wave along its neck.
