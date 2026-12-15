@@ -187,7 +187,7 @@ import { findFishWater, isFishWater } from "./fish-habitat.ts";
 import { turtleNestSite } from "./egg-sites.ts";
 import { adultFrogWormPatch, FROG_WORM_EFFORT, FROG_MIN_FORAGE, FROG_WORM_DEPTH, shoreNursery, frogShoreFood, frogWaterRefuge } from "./frog-nursery.ts";
 import { diseaseTarget, hasBreedingHealth, illnessSpeed, illnessVulnerability, prepareAnimalDisease, spreadInfection } from "./animal-disease.ts";
-import { placeFounderGroup } from "./animal-introduction.ts";
+import { placeFounderGroup, settleSandboxFounders } from "./animal-introduction.ts";
 
 // Keep a return-trip ration while sharing even small finds with the hill.
 function workerShare(ant: Animal, harvest: number) {
@@ -306,9 +306,17 @@ export class World {
     for (const plant of this.plants) plant.seedFood = SEED_FOOD[plant.kind].capacity;
     for (const [species, count] of level.initial.animals) {
       const founders = [];
-      for (let i = 0; i < count; i++)
-        founders.push(this.addAnimal(SPECIES[species].kind, undefined, species));
-      placeFounderGroup(this, founders);
+      const sandbox = level.id === SANDBOX.id;
+      for (let i = 0; i < count; i++) {
+        const kind = SPECIES[species].kind;
+        // Start two independent colonies. Player introductions can still join
+        // an existing hill, and births never use the founder group size.
+        founders.push(sandbox && species === "ant"
+          ? this.addAnimal(kind, undefined, species, false, undefined, 12)
+          : this.addAnimal(kind, undefined, species));
+      }
+      if (sandbox) settleSandboxFounders(this, founders);
+      else placeFounderGroup(this, founders);
     }
     this.record();
   }
@@ -412,6 +420,7 @@ export class World {
     requestedSpecies?: Species,
     asEgg = false,
     inheritance?: { mate: Animal } | { clone: true },
+    antGroupSize = 24,
   ) {
     const species =
       parent?.species ??
@@ -524,7 +533,7 @@ export class World {
           if (ant.species === "ant" && ant.energy > 0)
             occupants.set(ant.home, (occupants.get(ant.home) ?? 0) + 1);
         // Introduce family-sized groups. Established colonies can still grow freely.
-        antHill = this.dens.find(d => d.pantry && (occupants.get(d.id) ?? 0) < 24 &&
+        antHill = this.dens.find(d => d.pantry && (occupants.get(d.id) ?? 0) < antGroupSize &&
           this.suitableAntSite(d.x, d.z) && waterDepth(this.ponds, d.x, d.z, this.weather.land) < 0.05);
         if (!antHill) {
           // Prefer a site workers can forage from. On barren maps the player

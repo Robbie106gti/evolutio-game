@@ -7,12 +7,14 @@ import {
   establishedOmnivores,
 } from "./animal-introduction.ts";
 import { reproductiveSex } from "./reproduction.ts";
+import { canReproduce } from "./biology.ts";
 import { createWaterQuery } from "./ecology.ts";
 import { encodeSave, decodeSave } from "./save.ts";
 function check(ok: unknown, message: string) {
   if (!ok) throw new Error(message);
 }
 const w = new World(undefined, FIRST_GROVE);
+check(w.animals.every(a => a.age === 0), "Lessons keep their original age progression");
 introduceAnimals(w, "bug", 12);
 introduceAnimals(w, "bug", 5);
 check(
@@ -94,6 +96,35 @@ console.log(
 
 for (const seed of [42, 123, 7823, 9371, 271828]) {
   const island = new World(seed, undefined, true);
+  for (const start of [island, new World(seed, undefined, true, true)]) {
+    check(start.animals.length === 232 && start.births === 0 && start.deaths === 0,
+      "Redistributing founders preserves starting headcount and birth counts");
+    const mice = start.animals.filter(a => a.species === "mouse");
+    check(mice.some(canReproduce) && mice.some(a => !canReproduce(a)) &&
+      start.animals.filter(a => a.species === "snake").every(a => !canReproduce(a)),
+      "Mice have mixed ages and a chance to breed before the first snake clutches");
+    const ants = start.animals.filter(a => a.species === "ant");
+    const hills = start.dens.filter(h => h.pantry);
+    check(hills.length === 2 && hills.every(h => {
+      const colony = ants.filter(a => a.home === h.id);
+      return colony.length === 12 && colony.some(a => !canReproduce(a)) &&
+        ["female", "male"].every(sex => colony.some(a => reproductiveSex(a) === sex && canReproduce(a)));
+    }), "Separate ant hills start with workers of different ages and a mature pair");
+    const depth = createWaterQuery(start.ponds, start.weather.land);
+    const shore = start.animals.filter(a => a.species === "crab" || a.species === "mosquito");
+    for (const a of shore) {
+      check(depth(a.x, a.z) <= 0.1 && Array.from({ length: 16 }, (_, i) => i * Math.PI / 8)
+        .some(angle => depth(a.x + 0.5 * Math.cos(angle), a.z + 0.5 * Math.sin(angle)) > 0.1),
+        "Shore pairs start beside real water, including on raised maps");
+      check(shore.every(b => a === b || a.x !== b.x || a.z !== b.z), "Separate shore positions");
+    }
+    for (const species of ["spider", "scorpion", "crab", "cat", "fly", "mosquito"]) {
+      const group = start.animals.filter(a => a.species === species);
+      check(group.length > 0 && group.every(a => group.some(b =>
+        reproductiveSex(a) !== reproductiveSex(b) && Math.hypot(a.x - b.x, a.z - b.z) <= 2)),
+        `Nearby ${species} partners on seed ${seed}`);
+    }
+  }
   for (const species of ["wolf", "fox", "crocodile", "bird"] as const) {
     const founders = island.animals.filter(a => a.species === species);
     const paired = founders.filter(a => founders.some(b => b !== a &&

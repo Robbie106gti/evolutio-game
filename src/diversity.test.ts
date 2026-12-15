@@ -15,7 +15,7 @@ function assert(value: unknown, message: string): asserts value {
 const w = new World(42);
 assert(
   Object.keys(SPECIES).every((s) => w.animals.some((a) => a.species === s)),
-  "New islands contain all eleven species",
+  "New islands contain all species",
 );
 const animal = (s: Species) => w.animals.find((a) => a.species === s)!;
 assert(
@@ -26,7 +26,7 @@ assert(
       )!,
       animal("bug"),
     ) &&
-    canHunt(animal("snake"), animal("mouse")),
+    canHunt({ ...animal("snake"), age: 100 }, animal("mouse")),
   "Food web contains the intended predator/prey links",
 );
 assert(

@@ -83,7 +83,8 @@ const homeWorld = new World(9);
 homeWorld.plants = [];
 homeWorld.dens = [];
 homeWorld.animals = [homeWorld.animals.find((a) => a.species === "mouse")!];
-homeWorld.time = 90;
+// Guarantee rain during the builder's shelter window.
+homeWorld.weather.cloud = 0.95;
 const builder = homeWorld.animals[0];
 builder.x = builder.z = 0;
 builder.age = 20;
@@ -104,6 +105,9 @@ assert(
 assert(builder.energy < 100, "Den construction and survival cost energy");
 const child = homeWorld.addAnimal(builder.kind, builder);
 assert(child.home === builder.home, "Offspring share their parent’s home");
+// Give the drinking check a dry bank, independent of runoff from the storm.
+homeWorld.ponds = initialPonds();
+for (const cell of homeWorld.weather.land!) cell.surfaceWater = 0;
 builder.hydration = 10;
 builder.x =
   homeWorld.ponds[0].x +

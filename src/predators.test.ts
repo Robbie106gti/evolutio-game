@@ -255,6 +255,8 @@ assert(canHuntAt(snakeHunt.predator, edgeFrog, () => 0.2), "Snakes can hunt frog
 assert(!canHuntAt(snakeHunt.predator, edgeFrog, () => 0.4), "Snakes cannot hunt frogs in deeper water");
 snakeHunt.world.time = 70;
 snakeHunt.world.weather.cloud = 0;
+// One bite must finish the injured frog before it can flee.
+snakeHunt.predator.genes.aggression = 0.9;
 Object.assign(snakeHunt.predator, { angle: 0, bodyTemperature: 27, energy: 35 });
 for (let i = 0; i < 12 && !snakeHunt.world.foodTotals.snake?.frog; i++) snakeHunt.world.step(0.1);
 assert(edgeFrog.killedBy === snakeHunt.predator.id && !!snakeHunt.world.foodTotals.snake?.frog,

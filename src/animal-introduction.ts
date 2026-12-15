@@ -3,14 +3,42 @@ import type { Animal, Species } from "./model.ts";
 import { SPECIES } from "./species.ts";
 import { createWaterQuery } from "./ecology.ts";
 import { findFishWater } from "./fish-habitat.ts";
-import { WORLD_RADIUS } from "./terrain.ts";
+import { riverWidthAt, riverX, WORLD_RADIUS } from "./terrain.ts";
 import { reproductiveSex } from "./reproduction.ts";
+import { maturityAge } from "./biology.ts";
 
 const pairedFounderSpecies = new Set<Species>(["wolf", "fox", "crocodile", "bird"]);
+const sandboxPairs = new Set<Species>(["cat", "fly", "spider", "scorpion"]);
+
+/** Give a new sandbox several age groups without consuming the terrain RNG. */
+export function settleSandboxFounders(world: World, founders: Animal[]) {
+  if (!founders.length) return;
+  const species = founders[0].species;
+  const shore = species === "mosquito" || species === "crab"
+    ? shallowFounderSites(world, createWaterQuery(world.ponds, world.weather.land), true) : [];
+  // Let prey establish before the first reptile clutches. These are fractions
+  // of each animal's own maturity age, so their inherited timing still matters.
+  const ages = species === "crocodile" || species === "snake" || species === "turtle"
+    ? [0.18, 0.43, 0.68] : [1.1, 0.52, 1.45, 0.82];
+  for (const [i, a] of founders.entries()) {
+    const pair = Math.floor(i / 2);
+    a.age = maturityAge(a) * (ages[pair % ages.length] + (i % 2) * 0.05);
+    if (species === "ant" || shore.length) a.sex = i % 2 ? "male" : "female";
+    if (shore.length) {
+      const pairs = Math.ceil(founders.length / 2);
+      // Alternate shoreline patches so crabs don't spawn on top of mosquitoes.
+      const patch = pair + (species === "crab" ? 0.5 : 0);
+      const site = shore[Math.floor(patch * shore.length / pairs)];
+      const { x, z } = i % 2 ? site.partner : site;
+      Object.assign(a, { x, z, mealX: x, mealZ: z });
+    }
+  }
+  placeFounderGroup(world, founders, sandboxPairs.has(species));
+}
 
 /** Pair only the founders from this batch; existing animals are never moved. */
-export function placeFounderGroup(world: World, founders: Animal[]) {
-  if (!founders.length || !pairedFounderSpecies.has(founders[0].species)) return;
+export function placeFounderGroup(world: World, founders: Animal[], pairAtStart = false) {
+  if (!founders.length || (!pairAtStart && !pairedFounderSpecies.has(founders[0].species))) return;
   const depthAt = createWaterQuery(world.ponds, world.weather.land);
   const groups = new Map<string, Animal[]>();
   for (const founder of founders) {
@@ -106,7 +134,7 @@ export function introduceMissingSpecies(world: World) {
       fishNeedWater = true;
       continue;
     }
-    const sites = species === "mosquito" ? mosquitoFounderSites(world, depthAt) : [];
+    const sites = species === "mosquito" ? shallowFounderSites(world, depthAt) : [];
     const founders = [];
     for (let i = 0; i < count; i++) {
       const founder = world.addAnimal(SPECIES[species].kind, undefined, species);
@@ -114,8 +142,8 @@ export function introduceMissingSpecies(world: World) {
       founder.sex = i % 2 === 0 ? "female" : "male";
       if (birdDiet) founder.birdDiet = birdDiet;
       if (sites.length) {
-        const site = sites[Math.floor(i / 2) % sites.length];
-        Object.assign(founder, { ...site, mealX: site.x, mealZ: site.z });
+        const { x, z } = sites[Math.floor(i / 2) % sites.length];
+        Object.assign(founder, { x, z, mealX: x, mealZ: z });
       }
     }
     placeFounderGroup(world, founders);
@@ -124,18 +152,50 @@ export function introduceMissingSpecies(world: World) {
   return { added, fishNeedWater };
 }
 
-function mosquitoFounderSites(world: World, depthAt: (x: number, z: number) => number) {
-  const sites: { x: number; z: number }[] = [];
+function shallowFounderSites(world: World, depthAt: (x: number, z: number) => number, allowBank = false) {
+  type Point = { x: number; z: number };
+  const sites: (Point & { partner: Point })[] = [];
+  // On a raised map the ground can cut off part of a pond or the whole lake.
+  // Find dry land immediately next to real water at steep banks.
+  function bank(cx: number, cz: number, dx: number, dz: number, radius: number) {
+    for (let r = radius; r > 0; r -= 0.25) {
+      const bx = cx + r * dx, bz = cz + r * dz;
+      if (depthAt(bx, bz) <= 0.1) continue;
+      const x = bx + 0.25 * dx, z = bz + 0.25 * dz;
+      if (Math.hypot(x, z) < WORLD_RADIUS && depthAt(x, z) <= 0.1)
+        return { x, z };
+      break;
+    }
+  }
   for (const pond of world.ponds) {
     const shoreline = pond.radius * Math.sqrt(pond.water) * 1.15;
     if (shoreline < 0.08) continue;
-    for (let i = 0; i < 8; i++) {
-      const angle = (i * Math.PI) / 4;
-      const x = pond.x + (shoreline - 0.08) * Math.cos(angle);
-      const z = pond.z + (shoreline - 0.08) * Math.sin(angle);
+    const atBank = (angle: number) => {
+      const dx = Math.cos(angle), dz = Math.sin(angle);
+      const x = pond.x + (shoreline - 0.08) * dx;
+      const z = pond.z + (shoreline - 0.08) * dz;
       const depth = depthAt(x, z);
       if (Math.hypot(x, z) < WORLD_RADIUS && depth >= 0.025 && depth <= 0.1)
-        sites.push({ x, z });
+        return { x, z };
+      if (allowBank) return bank(pond.x, pond.z, dx, dz, shoreline);
+    };
+    for (let i = 0; i < 8; i++) {
+      const angle = (i * Math.PI) / 4;
+      const site = atBank(angle);
+      if (!site) continue;
+      const partner = allowBank ? atBank(angle + 0.7 / shoreline) : site;
+      if (partner && Math.hypot(site.x - partner.x, site.z - partner.z) <= 2)
+        sites.push({ ...site, partner });
+    }
+  }
+  if (allowBank && sites.length < 8) {
+    for (let z = -WORLD_RADIUS + 6; z < WORLD_RADIUS - 6; z += 4) {
+      for (const side of [-1, 1]) {
+        const at = (row: number) => bank(riverX(row), row, side, 0, riverWidthAt(row, world.ponds));
+        const site = at(z), partner = at(z + 0.7);
+        if (site && partner && Math.hypot(site.x - partner.x, 0.7) <= 2)
+          sites.push({ ...site, partner });
+      }
     }
   }
   return sites;

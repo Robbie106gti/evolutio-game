@@ -186,7 +186,8 @@ routeWorld.animals = []; routeWorld.dens = []; routeWorld.eggs = []; routeWorld.
 const carrier = routeWorld.addAnimal("grazer", undefined, "ant");
 const routeHill = routeWorld.dens.find(h => h.pantry)!;
 Object.assign(routeHill, { x: -24, z: 25, progress: 1 });
-Object.assign(carrier, { x: -30, z: 25, home: routeHill.id, age: 30, angle: 0,
+// A lone mature female would be appointed queen and take the direct route.
+Object.assign(carrier, { x: -30, z: 25, home: routeHill.id, age: 30, angle: 0, sex: "male",
   energy: 84, hydration: 100, cooldown: 100, antLoad: { food: "crop", energy: 4, points: [] } });
 routeWorld.addPlant(undefined, -28, 26.5, "tree", 0);
 carrier.antLoad!.source = routeWorld.plants[0].id;
