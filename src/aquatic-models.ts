@@ -4,6 +4,9 @@ import { animalPose } from "./state-visuals.ts";
 
 import { lifespan, maturityAge } from "./biology.ts";
 
+const olive = new THREE.Color("#658647"),
+  gold = new THREE.Color("#ffc250"),
+  ivory = new THREE.Color("#ffebbf");
 const shellGreen = new THREE.Color("#506239"),
   shellGold = new THREE.Color("#e5b968"),
   sage = new THREE.Color("#89907c"),
@@ -23,9 +26,6 @@ export type AnimalPart = (
   ry?: number,
   rz?: number,
 ) => void;
-export const hasAquaticModel = (a: Animal) =>
-  ["crocodile", "fish", "turtle", "frog"].includes(a.species);
-
 // Reuse the game's instanced geometry and picking IDs: detail adds instances,
 // not draw calls. All dimensions live inside the inherited body/growth scale.
 export function aquaticModel(
@@ -40,8 +40,8 @@ export function aquaticModel(
   close = false,
   clock = a.age,
 ) {
-  const { limb, angular } = meshes,
-    round = close && a.species === "turtle" ? meshes.smooth : meshes.round,
+  const { angular } = meshes,
+    round = close ? meshes.smooth : meshes.round,
     g = a.genes,
     pose = animalPose(a, clock);
   const asleep = a.state === "Sleeping",
@@ -127,6 +127,11 @@ export function aquaticModel(
     );
   }
   if (a.species === "crocodile") {
+    const youth = 1 - THREE.MathUtils.smoothstep(a.age, 0, maturityAge(a));
+    coat = coat.clone().lerp(olive, 0.62);
+    dark = coat.clone().multiplyScalar(0.46);
+    light = coat.clone().lerp(ivory, 0.45);
+    const snout = 1 - youth * 0.28;
     headX = 0.92 * g.length;
     headY = 0.27 - pose.headDip * 0.35;
     part(round, 0, 0.25, 0, 0.8 * g.length, 0.22 * breath, 0.34, coat);
@@ -136,8 +141,29 @@ export function aquaticModel(
     const gape = pose.eating
       ? 0.035 + Math.abs(Math.sin(pose.beat)) * 0.045
       : 0;
-    part(round, headX + 0.32, headY, 0, 0.48, 0.105, 0.21, coat);
-    part(limb, headX + 0.32, headY - 0.085 - gape, 0, 0.72, 0.045, 0.35, light);
+    part(
+      round,
+      headX + 0.32 * snout,
+      headY,
+      0,
+      0.48 * snout,
+      0.122,
+      0.223,
+      coat,
+    );
+    part(
+      round,
+      headX + 0.31 * snout,
+      headY - 0.082 - gape,
+      0,
+      0.461 * snout,
+      0.079,
+      0.207,
+      light,
+      0,
+      0,
+      -gape * 1.25,
+    );
     for (const side of [-1, 1]) {
       part(
         round,
@@ -149,10 +175,58 @@ export function aquaticModel(
         0.09,
         coat,
       );
-      eye(headX, headY + 0.18, side * 0.24);
+      if (close && !asleep) {
+        part(
+          round,
+          headX,
+          headY + 0.176,
+          side * 0.251,
+          0.076,
+          0.069,
+          0.049,
+          gold,
+        );
+        part(
+          round,
+          headX + 0.02,
+          headY + 0.18,
+          side * 0.287,
+          0.029,
+          0.055,
+          0.022,
+          pupil,
+        );
+        part(
+          round,
+          headX + 0.036,
+          headY + 0.201,
+          side * 0.301,
+          0.011,
+          0.011,
+          0.011,
+          gleam,
+        );
+        for (let j = 0; j < 4; j++) {
+          const x = 0.181 + j * 0.15;
+          const z = 0.21 * Math.sqrt(1 - ((x - 0.32) / 0.48) ** 2);
+          part(
+            meshes.ear,
+            headX + x * snout,
+            headY - 0.039 - gape * 0.18,
+            side * z,
+            0.029,
+            0.084,
+            0.031,
+            ivory,
+            0,
+            0,
+            Math.PI,
+          );
+        }
+      } else eye(headX, headY + 0.18, side * 0.24);
       part(
         eyes,
-        headX + 0.66,
+        headX + 0.66 * snout,
         headY + 0.07,
         side * 0.1,
         0.025,
@@ -162,12 +236,12 @@ export function aquaticModel(
       );
       for (let j = 0; j < 5; j++)
         part(
-          angular,
+          close ? round : angular,
           (-0.55 + j * 0.23) * g.length,
-          0.46,
+          0.25 + 0.198 * Math.sqrt(1 - ((-0.55 + j * 0.23) / 0.8) ** 2),
           side * 0.14,
           0.075,
-          0.09 + g.markings * 0.035,
+          close ? 0.044 + g.markings * 0.03 : 0.09 + g.markings * 0.035,
           0.07,
           dark,
         );
@@ -189,9 +263,9 @@ export function aquaticModel(
       );
       if (j < 5)
         part(
-          angular,
+          close ? round : angular,
           (-0.7 - j * 0.21) * g.length,
-          0.34 - j * 0.022,
+          0.343 - j * 0.034,
           sway,
           0.07,
           0.08 * taper,
@@ -220,68 +294,19 @@ export function aquaticModel(
           side * (0.55 + step * 0.22),
         );
         part(
-          limb,
+          round,
           end * 0.48 * g.length + step * 0.07,
           0.07 + Math.max(0, step) * 0.045,
           side * 0.49,
-          0.22 * g.limbs,
-          0.065,
-          0.16,
+          0.135 * g.limbs,
+          0.058,
+          0.092,
           dark,
           0,
           side * 0.25,
         );
       }
-  } else if (a.species === "fish") {
-    headX = 0.53 * g.length;
-    headY = 0.3;
-    part(round, 0, 0.3, 0, 0.65 * g.length, 0.3 * breath, 0.2, coat);
-    part(round, 0.37 * g.length, 0.28, 0, 0.31, 0.24, 0.19, light);
-    // Narrow caudal peduncle, broad vertical tail and upright dorsal fin.
-    part(round, -0.62 * g.length, 0.29, wave * 0.06, 0.24, 0.13, 0.09, coat);
-    for (const side of [-1, 1])
-      part(
-        angular,
-        -0.88 * g.length,
-        0.3 + side * 0.13,
-        wave * 0.16,
-        0.12,
-        0.38,
-        0.045,
-        dark,
-        0,
-        wave * 0.3,
-        side * 0.7,
-      );
-    part(angular, -0.1, 0.62, 0, 0.24, 0.25, 0.035, dark, 0, 0, 0.25);
-    for (const side of [-1, 1]) {
-      part(
-        angular,
-        0.03,
-        0.2,
-        side * 0.22,
-        0.13,
-        0.32 * g.limbs,
-        0.035,
-        light,
-        side * (0.9 + wave * 0.15),
-        0,
-        0.7,
-      );
-      part(round, 0.24, 0.3, side * 0.185, 0.045, 0.19, 0.018, dark);
-      eye(headX + 0.05, 0.36, side * 0.17);
-    }
-    for (let j = 0; j < Math.floor(g.markings * 5); j++)
-      part(
-        round,
-        (-0.3 + j * 0.12) * g.length,
-        0.48,
-        0,
-        0.035,
-        0.06,
-        0.16,
-        dark,
-      );
+    headX += 0.78 * snout - 0.3;
   } else if (a.species === "turtle") {
     const youth = 1 - THREE.MathUtils.smoothstep(a.age, 0, maturityAge(a));
     const elder = THREE.MathUtils.smoothstep(a.age / lifespan(a), 0.74, 1);
@@ -415,75 +440,6 @@ export function aquaticModel(
     }
     part(round, -length, 0.174, 0, 0.164, 0.065, 0.074, coat, 0, 0, 0.22);
     headX += 0.22 * head - 0.3;
-  } else {
-    headX = 0.4 * g.length;
-    headY = 0.36 - pose.headDip * 0.4;
-    part(round, -0.1, 0.29, 0, 0.45 * g.length, 0.27 * breath, 0.32, coat);
-    part(round, headX, headY, 0, 0.3, 0.2, 0.31, coat);
-    part(round, headX + 0.06, headY - 0.12, 0, 0.24, 0.08, 0.26, light);
-    for (const side of [-1, 1]) {
-      part(
-        round,
-        headX - 0.03,
-        headY + 0.17,
-        side * 0.22,
-        0.12,
-        0.12,
-        0.11,
-        light,
-      );
-      eye(headX + 0.03, headY + 0.2, side * 0.26);
-      const kick = pose.frogHop;
-      part(
-        round,
-        -0.34 * g.length,
-        0.18,
-        side * 0.33,
-        0.29 * g.limbs,
-        0.17,
-        0.19,
-        coat,
-        0,
-        side * (0.4 - kick * 0.65),
-      );
-      part(
-        limb,
-        -0.42 * g.length - kick * 0.23,
-        0.085,
-        side * 0.48,
-        0.34 * g.limbs,
-        0.075,
-        0.11,
-        light,
-        0,
-        side * (0.8 - kick),
-      );
-      part(
-        round,
-        0.31,
-        0.13,
-        side * 0.3,
-        0.1,
-        0.17 * g.limbs,
-        0.09,
-        coat,
-        0,
-        0,
-        -0.35,
-      );
-      part(limb, 0.43, 0.045, side * 0.34, 0.19, 0.04, 0.17, dark);
-      for (let j = 0; j < Math.floor(g.markings * 4); j++)
-        part(
-          round,
-          -0.3 + j * 0.15,
-          0.49,
-          side * 0.16,
-          0.055,
-          0.025,
-          0.05,
-          dark,
-        );
-    }
   }
   return { headX, headY };
 }

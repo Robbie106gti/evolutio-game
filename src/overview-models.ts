@@ -75,5 +75,89 @@ export function overviewModel(
     }
     return true;
   }
+  // Tiny silhouettes retain their most recognisable moving parts.
+  const beat = moving ? Math.sin(phase) : 0;
+  if (a.species === "fish") {
+    part(round, 0, 0.39, 0, 0.72 * g.length, 0.32, 0.22, coat);
+    for (const s of [-1, 1])
+      part(
+        round,
+        -0.79 * g.length,
+        0.39 + s * 0.091,
+        beat * 0.092,
+        0.26,
+        0.103,
+        0.061,
+        light,
+        0,
+        beat * 0.35,
+        -s * 0.73,
+      );
+    return true;
+  }
+  if (a.species === "frog") {
+    part(round, -0.11, 0.34, 0, 0.65 * g.length, 0.364, 0.49, coat);
+    part(round, 0.385, asleep ? 0.33 : 0.548, 0, 0.48, 0.259, 0.46, coat);
+    for (const s of [-1, 1])
+      part(
+        round,
+        -0.38 - Math.max(beat, 0) * 0.21,
+        0.21,
+        s * 0.437,
+        0.41,
+        0.179,
+        0.185,
+        dark,
+      );
+    return true;
+  }
+  const fly = a.species === "fly" || a.species === "mosquito",
+    scorpion = a.species === "scorpion",
+    spider = a.species === "spider";
+  if (fly || scorpion || spider || a.species === "ant" || a.species === "bug") {
+    const h = asleep ? 0.16 : 0.323;
+    part(
+      round,
+      -0.17,
+      h,
+      0,
+      0.5 * g.length,
+      fly ? 0.184 : 0.3,
+      fly ? 0.164 : 0.313,
+      coat,
+    );
+    part(round, 0.369, h + 0.064, 0, 0.224, 0.21, 0.224, dark);
+    for (const s of [-1, 1]) {
+      if (fly)
+        part(
+          round,
+          -0.157,
+          h + 0.195,
+          s * 0.334,
+          0.389,
+          0.056,
+          0.164,
+          light,
+          beat * 0.42,
+          s * 0.61,
+        );
+      else
+        for (const d of [-1, 1])
+          part(
+            round,
+            d * 0.298 + s * beat * 0.071,
+            0.165,
+            s * 0.313,
+            0.079,
+            0.062,
+            0.325,
+            dark,
+            s * 0.44,
+            d * s * 0.43,
+          );
+    }
+    if (scorpion) part(round, -0.62, 0.681, 0, 0.141, 0.42, 0.114, dark);
+    return true;
+  }
   return false;
 }

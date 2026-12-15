@@ -5,8 +5,25 @@ import { SPECIES } from "./species.ts";
 // Newborn is a visual subdivision of Baby. Breeding and care still use
 // the simulation's existing age thresholds.
 export function visualLifeStage(a: Animal) {
-  if (a.species === "turtle" && a.age < maturityAge(a) * 0.1)
-    return "Hatchling";
+  if (a.age < maturityAge(a)) {
+    if (a.species === "frog") return "Froglet";
+    if (a.age < maturityAge(a) / 3) {
+      switch (a.species) {
+        case "fish":
+          return "Fry";
+        case "spider":
+          return "Spiderling";
+        case "bird":
+          return "Chick";
+        case "snake":
+        case "crocodile":
+        case "turtle":
+          return "Hatchling";
+        case "scorpion":
+          return a.age < maturityAge(a) * 0.1 ? "Newborn" : "Baby";
+      }
+    }
+  }
   return SPECIES[a.species].family === "mammal" && a.age < maturityAge(a) * 0.1
     ? "Newborn"
     : lifeStage(a);

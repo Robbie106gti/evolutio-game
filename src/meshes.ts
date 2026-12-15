@@ -1,5 +1,10 @@
+import { wildlifeModel } from "./wildlife-model.ts";
+import { fishGeometry, fishModel, frogModel } from "./pond-models.ts";
+import { birdModel } from "./bird-model.ts";
+import { arthropodModel } from "./arthropod-models.ts";
+import { snakeModel } from "./snake-model.ts";
 import { overviewModel } from "./overview-models.ts";
-import { aquaticModel, hasAquaticModel } from "./aquatic-models.ts";
+import { aquaticModel } from "./aquatic-models.ts";
 import { coatPattern, curvedTail, tailGeometry } from "./mammal-geometry.ts";
 import { shellPattern } from "./turtle-geometry.ts";
 import { CLOSE_ANIMALS } from "./animal-view.ts";
@@ -7,7 +12,7 @@ import { mammalCoat, mammalModel } from "./mammal-models.ts";
 import type { AnimalView } from "./animal-view.ts";
 import type { Carcass } from "./decomposition.ts";
 import { animalPose, plantLifeVisuals } from "./state-visuals.ts";
-import { animalAppearance, plantAppearance, footPose } from "./appearance.ts";
+import { animalAppearance, plantAppearance } from "./appearance.ts";
 import { careVisuals, babyOffset } from "./care-visuals.ts";
 import { treeRestSite } from "./resting.ts";
 import * as THREE from "three";
@@ -18,14 +23,17 @@ import {
   terrainHeight,
   type LandCell,
 } from "./terrain.ts";
-import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import {
+  mergeGeometries,
+  mergeVertices,
+} from "three/addons/utils/BufferGeometryUtils.js";
 import {
   type Animal,
   type Plant,
   type PlantKind,
   type PlantRemains,
 } from "./model.ts";
-import { isInsect, PLANTS, SPECIES } from "./species.ts";
+import { PLANTS, SPECIES } from "./species.ts";
 import { growthScale, lifeStage } from "./biology.ts";
 
 // Weld the UV seams of untextured animal geometry so neighbouring faces
@@ -212,20 +220,41 @@ export class OrganismMeshes {
       round: mesh(this.detailedRound, "#ffffff", 14000, false),
       coat: mesh(rounded(3), "#ffffff", CLOSE_ANIMALS, false),
       catTail: mesh(curvedTail(true), "#ffffff", CLOSE_ANIMALS, false),
+      fish: mesh(fishGeometry(), "#ffffff", CLOSE_ANIMALS, false),
+      wing: mesh(rounded(2), "#ffffff", CLOSE_ANIMALS * 2, false),
       mouseTail: mesh(curvedTail(false), "#ffffff", CLOSE_ANIMALS, false),
-      shell: mesh(new THREE.SphereGeometry(1, 32, 14, 0, Math.PI*2, 0, Math.PI/2), "#ffffff", CLOSE_ANIMALS, false),
+      shell: mesh(
+        new THREE.SphereGeometry(1, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2),
+        "#ffffff",
+        CLOSE_ANIMALS,
+        false,
+      ),
       tail: mesh(tailGeometry(false), "#ffffff", CLOSE_ANIMALS, false),
       tip: mesh(tailGeometry(true), "#ffffff", CLOSE_ANIMALS, false),
       smooth: mesh(rounded(3), "#ffffff", 1536, false),
       ear: mesh(new THREE.ConeGeometry(1, 1, 12), "#ffffff", 64, false),
       angular: mesh(cone(), "#ffffff", 4000),
+      joint: mesh(rounded(0), "#ffffff", 18000, false),
       limb: mesh(box(), "#ffffff", 10000),
     };
     // A close-up batch may spend its first frames empty. Give it a colour
     // attribute before WebGL caches the instance layout for the first time.
-    for (const batch of Object.values(this.animal)) batch.setColorAt(0, this.color);
+    for (const batch of Object.values(this.animal))
+      batch.setColorAt(0, this.color);
     coatPattern(this.animal.coat);
-    (this.animal.catTail.material as THREE.MeshStandardMaterial).vertexColors = true;
+    (this.animal.catTail.material as THREE.MeshStandardMaterial).vertexColors =
+      true;
+    (this.animal.fish.material as THREE.MeshStandardMaterial).vertexColors =
+      true;
+    Object.assign(this.animal.wing.material, {
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+    });
+    // Individual legs are subpixel at this tier. Keep their shadow cost
+    // independent of swarm density. Close-ups still use rounded shadows.
+    this.animal.joint.castShadow = false;
+    this.animal.wing.castShadow = false;
     shellPattern(this.animal.shell);
     this.plant = {
       grass: mesh(plantGeometry("grass"), "#ffffff", PLANT_INSTANCE_CAPACITY),
@@ -545,12 +574,11 @@ export class OrganismMeshes {
       const g = a.genes,
         profile = SPECIES[a.species];
       const mammal = profile.family === "mammal";
-      const look = animalAppearance(a);
+
       const size = g.size * growthScale(a) * profile.size * 0.85;
-      const clock = view === "gallery" && (mammal || a.species === "turtle") ? now : a.age;
+      const clock = view === "gallery" ? (now ?? a.age) : a.age;
       const pose = animalPose(a, clock);
       const { moving, phase } = pose;
-      const swing = moving ? Math.sin(phase) * 0.45 * g.stride * pose.reach : 0;
       const hop =
         pose.hop +
         (a.species === "bird" && moving && a.altitude < 0.6
@@ -559,7 +587,9 @@ export class OrganismMeshes {
       const base = this.base;
       base.position.set(
         a.x + offset.x - Math.cos(feedingAngle) * feedingOffset,
-        terrainHeight(a.x, a.z, land) +
+        (view === "gallery"
+          ? terrainHeight(0, 0)
+          : terrainHeight(a.x, a.z, land)) +
           hop +
           (care.begging ? pulse * 0.09 : care.chewing ? pulse * 0.025 : 0) +
           a.altitude +
@@ -572,7 +602,8 @@ export class OrganismMeshes {
         a.state === "Drying on sunny rock" || a.state === "Drying in shelter"
           ? Math.sin(a.age * 18) * 0.045 * a.wetness
           : 0,
-        -feedingAngle + (a.species === "crab" ? Math.PI / 2 : 0),
+        -feedingAngle +
+          (a.species === "crab" && view !== "gallery" ? Math.PI / 2 : 0),
         care.feeding
           ? -0.12 - pulse * 0.18
           : care.begging
@@ -631,111 +662,30 @@ export class OrganismMeshes {
       // At island scale these animals span only a few pixels. Keep the
       // characteristic motion and picking ID without building individual
       // toes, scutes, tongues or eyes across an entire swarm.
-      if (view && view !== "gallery" && view.overview && a.id !== selected) {
-        if (overviewModel(a, part, round, phase, moving, coat, light, dark)) continue;
-      }
-      if (a.species === "spider" || a.species === "scorpion" || a.species === "crab") {
-        const crab = a.species === "crab", scorpion = a.species === "scorpion";
-        const tucked = a.state === "Sleeping" ? 0.68 : 1;
-        part(round, -0.13, 0.27 * tucked, 0, crab ? 0.43 : 0.49, 0.23, crab ? 0.58 : 0.31, coat);
-        part(round, 0.32 * tucked, 0.27 * tucked, 0, 0.25, 0.19, 0.25, dark);
-        for (const side of [-1, 1]) {
-          for (let leg = 0; leg < 4; leg++) {
-            const stride = pose.moving ? Math.sin(phase + leg * 2 + side) * 0.14 : 0;
-            part(limb, leg * 0.18 - 0.34 + (crab ? 0 : stride), 0.18 + (crab ? Math.max(0, stride) * 0.4 : 0), side * 0.42 * tucked + (crab ? stride : 0),
-              0.06, 0.06, 0.38 * tucked, dark, side * 0.34, side * (leg - 1.5) * 0.24);
-          }
-          if (crab || scorpion) part(round, 0.53, 0.3, side * 0.39, 0.26, 0.14, 0.14, light);
-          part(this.eyes, 0.32 * tucked + 0.17, 0.27 * tucked + 0.11, side * 0.13, 0.05, 0.05, 0.05, dark);
-        }
-        if (scorpion) for (let j = 0; j < 5; j++)
-          part(round, -0.48 - 0.25 * Math.sin(j * 0.7), 0.32 + j * 0.13, 0,
-            0.15, 0.13, 0.11, j === 4 ? dark : coat);
-        continue;
-      }
-      if (!mammal && a.state === "Sleeping" && !hasAquaticModel(a)) {
-        const breath = 1 + Math.sin(a.age * 1.8) * 0.025;
-        const eye = (x: number, y: number, z: number) =>
-          part(this.eyes, x, y, z, 0.075, 0.012, 0.025, dark);
-        if (a.species === "snake") {
-          for (let j = 0; j < 14; j++) {
-            const angle = (j / 13) * Math.PI * 3,
-              radius = 0.43 - j * 0.012;
-            part(
-              round,
-              Math.cos(angle) * radius,
-              0.17 + (j > 8 ? 0.08 : 0),
-              Math.sin(angle) * radius,
-              0.22 * (1 - j * 0.025),
-              0.17 * breath,
-              0.21 * (1 - j * 0.025),
-              j % 3 === 1 && g.markings > 0.35 ? dark : coat,
-            );
-          }
-          part(round, 0.13, 0.35, 0.12, 0.25, 0.15, 0.22, coat);
-          part(round, 0.29, 0.32, 0.12, 0.13, 0.075, 0.13, light);
-          eye(0.24, 0.42, 0.27);
-        } else if (a.species === "bird") {
-          part(round, 0, 0.3, 0, 0.45 * g.length, 0.33 * breath, 0.36, coat);
-          for (const side of [-1, 1])
-            part(round, -0.07, 0.31, side * 0.25, 0.34, 0.23, 0.1, dark);
-          part(round, -0.2, 0.39, 0.13, 0.23, 0.21, 0.22, light);
-          part(
-            angular,
-            -0.26,
-            0.32,
-            0.24,
-            0.08,
-            0.2,
-            0.08,
-            dark,
-            0,
-            0,
-            Math.PI / 2,
-          );
-          part(
-            angular,
-            -0.52,
-            0.23,
-            0,
-            0.2,
-            0.35,
-            0.18,
-            dark,
-            0,
-            0,
-            Math.PI / 2,
-          );
-          eye(-0.23, 0.45, 0.31);
-        } else if (isInsect(a.species)) {
-          part(round, 0, 0.18, 0, 0.48 * g.length, 0.2 * breath, 0.3, coat);
-          part(round, 0.35, 0.14, 0, 0.2, 0.15, 0.2, light);
-          for (let j = 0; j < 3; j++)
-            for (const side of [-1, 1])
-              part(
-                limb,
-                -0.25 + j * 0.22,
-                0.07,
-                side * 0.2,
-                0.15,
-                0.06,
-                0.18,
-                dark,
-              );
-          eye(0.42, 0.2, 0.15);
-        }
-        continue;
+      const detail =
+        view === "gallery" ? "close" : (view?.detail(a) ?? "standard");
+      if (detail === "outline" && a.id !== selected && !a.antLoad) {
+        if (overviewModel(a, part, round, phase, moving, coat, light, dark))
+          continue;
       }
       let headX = 0.55 * g.length,
         headY = 0.65;
       if (mammal) {
-        const detail = view === "gallery" ? "close" : view?.detail(a) ?? "standard";
-        const mouth = mammalModel(a, part, this.animal, pose, detail, coat, look, clock);
+        const mouth = mammalModel(
+          a,
+          part,
+          this.animal,
+          pose,
+          detail,
+          coat,
+          animalAppearance(a),
+          clock,
+        );
         if (a.state === "Sleeping") continue;
         // Anchor the shared eating, drinking and parental care cues to the muzzle.
         headX = mouth.x - 0.3;
         headY = mouth.y;
-      } else if (hasAquaticModel(a)) {
+      } else if (a.species === "turtle" || a.species === "crocodile") {
         ({ headX, headY } = aquaticModel(
           a,
           part,
@@ -744,363 +694,26 @@ export class OrganismMeshes {
           coat,
           light,
           dark,
-          (a.species === "turtle" || a.species === "crocodile") &&
-            (depthAt?.(a.x, a.z) ?? 0) > 0.2,
-          view === "gallery" || (a.species === "turtle" && view?.detail(a) === "close"),
+          (depthAt?.(a.x, a.z) ?? 0) > 0.2,
+          detail === "close",
           clock,
         ));
         if (a.state === "Sleeping") continue;
-      } else if (a.species === "snake") {
-        headX = 0.8 * g.length;
-        // A snake draws prey in, then swallows in a wave along its neck.
-        const swallow = (a.age * 0.38 * g.cadence + a.id) % 1;
-        const gape =
-          pose.eating && swallow < 0.45
-            ? Math.sin((Math.PI * swallow) / 0.45)
-            : 0;
-        headY = pose.eating ? 0.23 + gape * 0.025 : 0.24 - pose.headDip * 0.5;
-        const amplitude = 0.22 * g.stride;
-        const headZ = Math.sin(phase) * amplitude;
-        part(round, headX, headY, headZ, 0.23, 0.115, 0.16, coat);
-        part(
-          round,
-          headX + 0.15,
-          headY - 0.035 - gape * 0.045,
-          headZ,
-          0.15,
-          0.075,
-          0.115,
-          light,
-          0,
-          0,
-          -gape * 0.24,
-        );
-        if (moving && Math.sin(a.age * 5 + a.id) > 0.58) {
-          part(
-            limb,
-            headX + 0.34,
-            headY - 0.04,
-            headZ,
-            0.16,
-            0.014,
-            0.016,
-            dark,
-          );
-          for (const side of [-1, 1])
-            part(
-              limb,
-              headX + 0.44,
-              headY - 0.04,
-              headZ + side * 0.025,
-              0.085,
-              0.012,
-              0.012,
-              dark,
-              0,
-              -side * 0.45,
-            );
-        }
-        // Span adjacent wave points so the tapered tail stays connected as it bends.
-        for (let j = 0; j < 14; j++) {
-          const t = j / 13,
-            dx = 0.16 * g.length;
-          const z0 = Math.sin(phase - j * 0.43) * amplitude;
-          const z1 = Math.sin(phase - (j + 1) * 0.43) * amplitude;
-          const swelling =
-            pose.eating && swallow > 0.25
-              ? 0.075 *
-                Math.max(0, 1 - Math.abs(j - (swallow - 0.25) * 10) / 1.7) *
-                Math.sin((Math.PI * (swallow - 0.25)) / 0.75)
-              : 0;
-          const radius =
-            0.045 + 0.13 * Math.sin(Math.PI * (0.13 + 0.87 * t)) + swelling;
-          const x = headX - (j + 0.5) * dx,
-            z = (z0 + z1) / 2;
-          const y =
-            0.055 + radius * 0.56 + (headY - 0.18) * Math.max(0, 1 - j / 3);
-          part(
-            round,
-            x,
-            y,
-            z,
-            Math.hypot(dx, z1 - z0) * 0.83,
-            radius * 0.78,
-            radius,
-            coat,
-            0,
-            Math.atan2(z1 - z0, dx),
-          );
-          if (j % 3 === 1 && g.markings > 0.12)
-            part(
-              round,
-              x,
-              y + radius * 0.61,
-              z,
-              0.055 * g.length,
-              0.035,
-              radius * (0.45 + 0.45 * g.markings),
-              dark,
-            );
-        }
       } else {
-        const bug = isInsect(a.species),
-          bird = a.species === "bird";
-        const height = bug ? 0.3 : 0.3 + 0.22 * g.limbs;
-        headY = height + 0.19 - pose.headDip;
-        part(
-          round,
-          0,
-          height,
-          0,
-          0.57 * g.length,
-          bug ? 0.32 : 0.34,
-          0.33,
-          coat,
-        );
-        part(
-          round,
-          headX,
-          headY,
-          0,
-          (bug ? 0.24 : 0.28) * look.head,
-          0.25 * look.head,
-          0.25 * look.head,
-          light,
-        );
-        if (a.species === "fly" || a.species === "mosquito") {
-          for (const side of [-1, 1])
-            part(round, -0.12, height + 0.24, side * 0.33, 0.42, 0.025, 0.17,
-              light, side * Math.sin(a.age * 35) * 0.5);
-          if (a.species === "mosquito")
-            part(limb, headX + 0.34, headY, 0, 0.3, 0.018, 0.018, dark);
-        } else if (a.species === "ant") {
-          part(round, -0.65 * g.length, height, 0, 0.32, 0.24, 0.24, dark);
-        }
-        if (bug) {
-          for (const side of [-1, 1])
-            part(
-              limb,
-              headX + 0.22,
-              headY + 0.23,
-              side * 0.17,
-              0.24,
-              0.027,
-              0.027,
-              dark,
-              0,
-              -side * 0.45,
-              0.55,
-            );
-        }
-        if (bird) {
-          part(
-            angular,
-            headX + 0.32,
-            headY,
-            0,
-            0.13,
-            0.4,
-            0.13,
-            new THREE.Color("#d4a44e"),
-            0,
-            0,
-            -Math.PI / 2,
-          );
-          for (const side of [-1, 1]) {
-            const flying = a.altitude > 0.6;
-            const beat = a.age * 9 * g.cadence + a.id;
-            const span = g.limbs * (a.birdDiet === "raptor" ? 1.25 : 1);
-            // Shoulder and wrist have different phases: the tip trails the
-            // downstroke and folds slightly on recovery instead of a rigid flap.
-            const shoulder = flying ? Math.sin(beat) * 0.75 : -0.95;
-            const wrist = flying
-              ? shoulder + Math.sin(beat - 0.65) * 0.3
-              : -0.55;
-            const rootZ = side * 0.21;
-            const rootY = height + 0.12;
-            const elbowZ = rootZ + side * Math.cos(shoulder) * 0.48 * span;
-            const elbowY = rootY + Math.sin(shoulder) * 0.48 * span;
-            const tipZ = elbowZ + side * Math.cos(wrist) * 0.45 * span;
-            const tipY = elbowY + Math.sin(wrist) * 0.45 * span;
-            if (flying) {
-              part(
-                round,
-                -0.08,
-                (rootY + elbowY) / 2,
-                (rootZ + elbowZ) / 2,
-                0.38,
-                0.065,
-                0.31 * span,
-                coat,
-                -side * shoulder,
-              );
-              part(
-                round,
-                -0.22,
-                (elbowY + tipY) / 2,
-                (elbowZ + tipZ) / 2,
-                0.29,
-                0.045,
-                0.3 * span,
-                dark,
-                -side * wrist,
-              );
-              for (let feather = 0; feather < 4; feather++) {
-                const spread = feather / 3;
-                // Reverse the fan: narrow attachment at the wrist, splayed
-                // outer tips. Rotating symmetric ellipsoids alone has no effect.
-                const fan = (spread - 0.5) * 1.25;
-                const featherLength =
-                  (0.32 - Math.abs(spread - 0.5) * 0.08) * span;
-                const outward = Math.cos(fan) * featherLength * 0.8;
-                part(
-                  round,
-                  -0.22 +
-                    (spread - 0.5) * 0.09 +
-                    Math.sin(fan) * featherLength * 0.8,
-                  tipY + Math.sin(wrist) * outward,
-                  tipZ + side * Math.cos(wrist) * outward,
-                  0.065,
-                  0.025,
-                  featherLength,
-                  feather % 2 ? dark : coat,
-                  -side * wrist,
-                  side * fan,
-                );
-              }
-            } else {
-              // Resting flight feathers overlap backwards against the body.
-              part(
-                round,
-                -0.15,
-                height + 0.05,
-                side * 0.3,
-                0.42,
-                0.2,
-                0.085,
-                coat,
-                0,
-                side * 0.12,
-                -0.12,
-              );
-              for (let feather = 0; feather < 3; feather++)
-                part(
-                  round,
-                  -0.36 - feather * 0.045,
-                  height - feather * 0.045,
-                  side * (0.32 + feather * 0.012),
-                  0.24,
-                  0.055,
-                  0.04,
-                  feather % 2 ? dark : coat,
-                  0,
-                  side * 0.1,
-                  -0.12,
-                );
-            }
-          }
-          part(
-            angular,
-            -0.65 * g.length,
-            height,
-            0,
-            0.25,
-            0.6,
-            0.22,
-            dark,
-            0,
-            0,
-            Math.PI / 2,
-          );
-        } else {
-          for (const side of [-1, 1])
-            part(
-              limb,
-              headX + 0.16,
-              headY + 0.19,
-              side * 0.19,
-              0.04,
-              0.4,
-              0.04,
-              dark,
-              side * 0.4,
-              0,
-              -0.5,
-            );
-        }
-        const pairs = bug ? 3 : bird ? 1 : 2;
-        for (let j = 0; j < pairs; j++)
-          for (const side of [-1, 1]) {
-            const x =
-              pairs === 1 ? 0 : (j / (pairs - 1) - 0.5) * 0.7 * g.length;
-            if (bug) {
-              // Front and rear legs move together with the opposite middle leg.
-              const step = footPose(
-                phase + (j + (side > 0 ? 1 : 0)) * Math.PI,
-                moving ? 0.19 * g.stride : 0,
-                moving ? 0.09 : 0,
-              );
-              const tipX = x + (j - 1) * 0.15 + step.x;
-              const tipY = 0.025 + step.y;
-              const tipZ = side * (0.24 + 0.32 * g.limbs);
-              const kneeX = (x + tipX) / 2;
-              const kneeY = 0.22 + step.y * 0.4;
-              const kneeZ = side * (0.23 + 0.15 * g.limbs);
-              const leg = (
-                ax: number,
-                ay: number,
-                az: number,
-                bx: number,
-                by: number,
-                bz: number,
-              ) => {
-                const dx = bx - ax,
-                  dy = by - ay,
-                  dz = bz - az;
-                // Rotate the local Y axis onto the segment (Euler XYZ).
-                part(
-                  limb,
-                  (ax + bx) / 2,
-                  (ay + by) / 2,
-                  (az + bz) / 2,
-                  0.045,
-                  Math.hypot(dx, dy, dz),
-                  0.045,
-                  dark,
-                  Math.atan2(dz, dy),
-                  0,
-                  -Math.atan2(dx, Math.hypot(dy, dz)),
-                );
-              };
-              leg(x, 0.19, side * 0.19, kneeX, kneeY, kneeZ);
-              leg(kneeX, kneeY, kneeZ, tipX, tipY, tipZ);
-              continue;
-            }
-            part(
-              limb,
-              x,
-              height * 0.45,
-              side * 0.24,
-              0.13,
-              height * 0.9,
-              0.13,
-              dark,
-              0,
-              0,
-              swing * side * (j % 2 ? 1 : -1),
-            );
-          }
-        for (let j = 0; j < Math.floor(g.markings * 5); j++)
-          part(
-            round,
-            (j - 2) * 0.16 * g.length,
-            height + 0.31,
-            0,
-            0.085,
-            0.025,
-            0.12,
-            dark,
-          );
+        const model = wildlifeModel(a, part, this.animal, pose, detail, clock);
+        const mouth =
+          a.species === "fish"
+            ? fishModel(model)
+            : a.species === "frog"
+              ? frogModel(model, (depthAt?.(a.x, a.z) ?? 0) > 0.2)
+              : a.species === "snake"
+                ? snakeModel(model)
+                : a.species === "bird"
+                  ? birdModel(model)
+                  : arthropodModel(model);
+        if (a.state === "Sleeping") continue;
+        headX = mouth.headX;
+        headY = mouth.headY;
       }
       if (pose.digging) {
         // A fixed small batch of soil flecks; no particles allocated or simulated.
@@ -1118,7 +731,10 @@ export class OrganismMeshes {
           );
         }
       }
-      if ((pose.eating && a.species !== "snake") || pose.drinking) {
+      if (
+        (pose.eating && a.species !== "snake" && a.species !== "fish") ||
+        pose.drinking
+      ) {
         part(
           round,
           headX + 0.23,
@@ -1143,8 +759,16 @@ export class OrganismMeshes {
       }
       // A visible mouthful shrinks with the parent's available food reserve.
       if (a.antLoad)
-        part(angular, headX + 0.31, headY, 0, 0.33, 0.14, 0.2,
-          new THREE.Color(a.antLoad.food === "carrion" ? "#995e49" : "#a58446"));
+        part(
+          angular,
+          headX + 0.31,
+          headY,
+          0,
+          0.33,
+          0.14,
+          0.2,
+          new THREE.Color(a.antLoad.food === "carrion" ? "#995e49" : "#a58446"),
+        );
       if (care.carrying > 0 || care.feeding) {
         const amount = Math.max(0.35, Math.min(1, care.carrying / 12));
         const mouth = headX + (a.species === "bird" ? 0.52 : 0.35);
@@ -1207,20 +831,6 @@ export class OrganismMeshes {
               side * (0.4 + pulse * 0.5),
             );
       }
-      if (mammal) continue;
-      const eyeZ =
-        a.species === "snake" ? Math.sin(phase) * 0.22 * g.stride : 0;
-      for (const side of hasAquaticModel(a) ? [] : [-1, 1])
-        part(
-          this.eyes,
-          headX + 0.16,
-          headY + (a.species === "snake" ? 0.055 : 0.08),
-          eyeZ + side * (a.species === "snake" ? 0.105 : 0.18),
-          0.05 * look.eye,
-          0.05 * look.eye,
-          0.05 * look.eye,
-          new THREE.Color("#ffffff"),
-        );
     }
     for (const p of refreshPlants ? plants : []) {
       const mesh = this.plantVariants[p.kind][p.variety ?? 0];

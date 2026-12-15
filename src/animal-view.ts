@@ -72,8 +72,6 @@ export class AnimalView {
     this.candidates.length = 0;
     if (pixelsPerUnit < 9) return;
     for (const a of animals) {
-      if (SPECIES[a.species].family !== "mammal" && a.species !== "turtle")
-        continue;
       if (!this.visible(a)) continue;
       const pixels = this.size(a);
       if (pixels < 30 && (a.id !== selected || pixels < 10)) continue;
@@ -114,7 +112,7 @@ export class AnimalView {
     if (this.zoom < 9) return "outline";
     return this.close.has(a.id)
       ? "close"
-      : this.size(a) < 8
+      : this.size(a) < (SPECIES[a.species].family === "insect" ? 14 : 8)
         ? "outline"
         : "standard";
   }
