@@ -1,5 +1,15 @@
 import type { Animal, Plant } from "./model.ts";
-import { maturityAge } from "./biology.ts";
+import { lifeStage, maturityAge } from "./biology.ts";
+import { SPECIES } from "./species.ts";
+
+// Newborn is a visual subdivision of Baby. Breeding and care still use
+// the simulation's existing age thresholds.
+export function visualLifeStage(a: Animal) {
+  return SPECIES[a.species].family === "mammal" && a.age < maturityAge(a) * 0.1
+    ? "Newborn"
+    : lifeStage(a);
+}
+
 // Pure genotype-to-appearance mappings: no random draws or hidden visual genes.
 export function animalAppearance(a: Animal) {
   const juvenile = 1 - Math.min(1, a.age / maturityAge(a));

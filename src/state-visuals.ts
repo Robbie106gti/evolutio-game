@@ -27,8 +27,8 @@ const still = new Set([
   "Foraging worms",
   "Aquatic feeding",
 ]);
-export function animalPose(a: Animal) {
-  const beat = a.age * 7 * a.genes.cadence + a.id;
+export function animalPose(a: Animal, clock = a.age) {
+  const beat = clock * 7 * a.genes.cadence + a.id;
   const phase =
     (a.distance * 7 * a.genes.cadence) / Math.max(0.6, a.genes.stride) + a.id;
   const digging =

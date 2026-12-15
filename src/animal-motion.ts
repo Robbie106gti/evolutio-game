@@ -69,12 +69,15 @@ export class AnimalMotion {
     if (!next.size) this.remaining = 0;
   }
 
-  position = (a: Animal) => {
+  position = (a: Animal, now?: number) => {
     const path = this.paths.get(a.id);
-    return path && this.remaining ? {
-      x: a.x + this.remaining * path.x,
-      altitude: a.altitude + this.remaining * path.y,
-      z: a.z + this.remaining * path.z,
+    const remaining = now !== undefined && this.remaining
+      ? Math.max(0, 1 - (now - this.start) / this.duration)
+      : this.remaining;
+    return path && remaining ? {
+      x: a.x + remaining * path.x,
+      altitude: a.altitude + remaining * path.y,
+      z: a.z + remaining * path.z,
     } : a;
   };
 
@@ -175,6 +178,8 @@ export class AnimalMotion {
           out[k + 2] = s * x + c * z + (position ? tz : 0);
         }
       }
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
       mesh.instanceMatrix.needsUpdate = true;
       changed = true;
     }

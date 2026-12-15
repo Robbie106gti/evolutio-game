@@ -1,3 +1,4 @@
+import { AnimalView } from "./animal-view.ts";
 import { AnimalMotion } from "./animal-motion.ts";
 import { applyLiveUpdate, type LiveUpdate } from "./live-snapshot.ts";
 import { energyPercent } from "./food-energy.ts";
@@ -188,6 +189,7 @@ const environmentView = new EnvironmentView(scene, world);
 const skyView = new SkyView($("world"));
 const motion = new AnimalMotion();
 const organisms = new OrganismMeshes(scene);
+const animalView = new AnimalView();
 const familyOverlay = new FamilyOverlay(scene);
 const breedingView = new BreedingView(scene);
 const lineageOverlay = new LineageOverlay(scene);
@@ -267,13 +269,28 @@ function draw(dt: number) {
     controls.target.add(move);
     camera.position.add(move);
   }
-  if (
+  // Damping and pointer events can move the camera between simulation ticks.
+  const displayTime = performance.now();
+  const followTarget = followEnabled && selected > 0 ? world.animals.find(a => a.id === selected) : undefined;
+  if (followTarget) {
+    const pos = motion.position(followTarget, displayTime);
+    const shift = followShift(controls.target, {
+      x: pos.x, z: pos.z,
+      altitude: terrainHeight(pos.x, pos.z, world.weather.land) + pos.altitude + 0.45,
+    }, dt);
+    controls.target.add(new THREE.Vector3(shift.x, shift.y, shift.z));
+    camera.position.add(new THREE.Vector3(shift.x, shift.y, shift.z));
+  }
+  controls.update();
+  const pixelsPerUnit = renderer.domElement.clientHeight /
+    (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.distanceTo(controls.target));
+  const worldChanged =
     meshWorld !== world ||
     meshTime !== world.time ||
     meshSelection !== selected ||
     meshPlants !== world.plants.length ||
-    meshAnimals !== world.animals.length
-  ) {
+    meshAnimals !== world.animals.length;
+  if (worldChanged) {
     const environmentStart = profiling ? performance.now() : 0;
     environmentView.update(world, selected, scene, sun, ambient);
     skyView.update(world.time, world.weather);
@@ -294,7 +311,12 @@ function draw(dt: number) {
     meshSelection = selected;
     meshPlants = world.plants.length;
     meshAnimals = world.animals.length;
+  }
+  if (worldChanged || animalView.needsUpdate(camera, controls.target, pixelsPerUnit)) {
     const organismStart = profiling ? performance.now() : 0;
+    animalView.update(camera, controls.target, pixelsPerUnit, world.animals, selected);
+    organisms.setOverview(animalView.overview);
+    renderDirty = true;
     organisms.update(
       world.animals,
       world.plants,
@@ -305,6 +327,7 @@ function draw(dt: number) {
       world.eggs.map((e) => e.embryo),
       world.carcasses,
       (x, z) => gaitWaterDepth(world.ponds, x, z, world.weather.land),
+      animalView,
     );
     for (const mesh of [...Object.values(organisms.animal), organisms.eyes])
       motion.bind(mesh, organisms.ids.get(mesh)!);
@@ -312,15 +335,7 @@ function draw(dt: number) {
     meshWorld = world;
     meshTime = world.time;
   }
-  if (motion.draw(performance.now())) renderDirty = true;
-  // Damping and pointer events can move the camera between simulation ticks.
-  const followTarget = followEnabled && selected > 0 ? world.animals.find(a => a.id === selected) : undefined;
-  if (followTarget) {
-    const shift = followShift(controls.target, motion.position(followTarget), dt);
-    controls.target.add(new THREE.Vector3(shift.x, shift.y, shift.z));
-    camera.position.add(new THREE.Vector3(shift.x, shift.y, shift.z));
-  }
-  controls.update();
+  if (motion.draw(displayTime)) renderDirty = true;
   if (!renderDirty && drawnLineages === showLineages && drawnHome === selectedHome) return;
   drawnLineages = showLineages;
   drawnHome = selectedHome;
@@ -377,8 +392,6 @@ function draw(dt: number) {
     label.textContent = `#${family.living.id} ${family.living.mouseLineage ? lineageIdentity(family.living.mouseLineage.id).name : SPECIES[family.living.species].label} · G${family.living.generation} · ${family.living.state}`;
   }
   const renderStart = profiling ? performance.now() : 0;
-  const pixelsPerUnit = renderer.domElement.clientHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.distanceTo(controls.target));
-  organisms.setOverview(pixelsPerUnit < 9);
   renderer.render(scene, camera);
   measured("render submission (not GPU time)", renderStart);
 }
@@ -939,7 +952,9 @@ $("inspect").addEventListener("click", (e) => {
     const animal = world.animals.find((a) => a.id === selected);
     if (animal) {
       const offset = camera.position.clone().sub(controls.target);
-      controls.target.set(animal.x, 0, animal.z);
+      controls.target.set(animal.x,
+        terrainHeight(animal.x, animal.z, world.weather.land) + animal.altitude + 0.45,
+        animal.z);
       camera.position.copy(controls.target).add(offset);
     }
   }
@@ -1269,8 +1284,11 @@ function frame(now: number) {
     acc = 0;
     return;
   }
-  if (now - lastFrame < 1000 / 30) return;
-  lastFrame = now;
+  // Carry fractional refresh intervals forward (e.g. 165 Hz monitors).
+  // Drop missed frames after a stall instead of trying to replay them.
+  const interval = 1000 / 30;
+  if (now - lastFrame < interval - 0.1) return;
+  lastFrame = now - lastFrame >= 2 * interval ? now : lastFrame + interval;
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   if (livePlaying()) {
