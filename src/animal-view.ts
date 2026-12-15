@@ -86,6 +86,19 @@ export class AnimalView {
       this.close.add(this.candidates[i].id);
   }
 
+  plantScore(p: { x: number; z: number; kind: string }) {
+    if (this.overview) return 0;
+    this.bounds.center.set(p.x, 3, p.z);
+    this.bounds.radius = p.kind === "tree" ? 10 : 5;
+    if (!this.frustum.intersectsSphere(this.bounds)) return 0;
+    const size = p.kind === "tree" ? 6 : p.kind === "bush" ? 1 : 0.4;
+    const pixels =
+      (size * this.focalPixels) /
+      Math.max(1, this.eye.distanceTo(this.bounds.center));
+    const distance = (p.x - this.focus.x) ** 2 + (p.z - this.focus.z) ** 2;
+    return pixels < 14 ? 0 : Math.min(pixels, 70) / (1 + distance * 0.08);
+  }
+
   visible(a: Animal) {
     if (this.overview) return true;
     this.bounds.center.set(a.x, 2 + a.altitude, a.z);
