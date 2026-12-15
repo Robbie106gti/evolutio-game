@@ -4,7 +4,7 @@ import { World } from "./sim.ts";
 import { OrganismMeshes } from "./meshes.ts";
 import { maturityAge, lifespan } from "./biology.ts";
 import { mammalGrowth } from "./mammal-models.ts";
-import { AnimalView, CLOSE_MAMMALS } from "./animal-view.ts";
+import { AnimalView, CLOSE_ANIMALS } from "./animal-view.ts";
 import { SPECIES } from "./species.ts";
 import type { Animal } from "./model.ts";
 
@@ -81,8 +81,14 @@ for (const species of ["fox", "wolf", "cat", "mouse"] as const) {
         meshes.animal.coat.count === 1 && visible(a.id),
         "Close-up is pickable",
       );
+      const tail =
+        species === "cat"
+          ? meshes.animal.catTail
+          : species === "mouse"
+            ? meshes.animal.mouseTail
+            : meshes.animal.tail;
       check(
-        meshes.animal.tail.count === (state === "Sleeping" ? 0 : 1),
+        tail.count === (state === "Sleeping" ? 0 : 1),
         "Tail follows sleeping pose",
       );
       for (const mesh of Object.values(meshes.animal)) {
@@ -111,7 +117,7 @@ const far = { ...mouse, id: 999, x: 70, z: 10 };
 view.update(camera, focus, 120, crowd, 500);
 draw([...crowd, far]);
 check(
-  meshes.animal.coat.count === CLOSE_MAMMALS &&
+  meshes.animal.coat.count === CLOSE_ANIMALS &&
     meshes.ids.get(meshes.animal.coat)?.includes(500),
   "Budget includes selected mouse",
 );
@@ -156,4 +162,67 @@ check(
   meshes.animal.coat.visible && colour.getHex() !== 0,
   "Zooming back in restores coloured close-ups",
 );
-console.log("Mammal growth, pose, picking and crowded detail budget passed");
+const turtle = world.addAnimal("grazer", undefined, "turtle");
+Object.assign(turtle, { x: 0, z: 0, altitude: 0, age: 0, id: 501 });
+check(
+  visualLifeStage(turtle) === "Hatchling",
+  "The youngest turtles are hatchlings",
+);
+for (const age of [
+  0,
+  maturityAge(turtle) * 0.26,
+  maturityAge(turtle) * 0.64,
+  maturityAge(turtle),
+  lifespan(turtle) * 0.98,
+]) {
+  turtle.age = age;
+  for (const state of [
+    "Exploring",
+    "Sleeping",
+    "Drinking",
+    "Eating",
+  ] as const) {
+    turtle.state = state;
+    const before = JSON.stringify(turtle);
+    for (const depth of [0, 0.5]) {
+      meshes.update(
+        [turtle],
+        [],
+        2,
+        0,
+        undefined,
+        [],
+        [],
+        [],
+        () => depth,
+        "gallery",
+      );
+      check(
+        meshes.animal.shell.count === 1 && visible(turtle.id),
+        "Turtle shell is pickable",
+      );
+      for (const mesh of Object.values(meshes.animal))
+        check(
+          mesh.instanceMatrix.array
+            .subarray(0, 16 * mesh.count)
+            .every(Number.isFinite),
+          "Finite turtle transforms",
+        );
+    }
+    check(
+      JSON.stringify(turtle) === before,
+      "Turtle preview does not change the simulation",
+    );
+  }
+}
+const mixed = [...crowd, turtle];
+view.update(camera, focus, 120, mixed, turtle.id);
+draw(mixed);
+check(
+  meshes.animal.shell.count === 1 &&
+    meshes.animal.coat.count === CLOSE_ANIMALS - 1,
+  "Selected turtle shares the mammal budget",
+);
+console.log(
+  "Mammal and turtle growth, pose, picking and crowded detail budget passed",
+);

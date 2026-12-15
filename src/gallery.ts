@@ -111,7 +111,9 @@ function caption() {
       ? "Slithering snake　 ·　 Sleeping snake　 ·　 Crawling bug"
       : select.selectedOptions[0].text +
         (all
-          ? "　 ·　 Newborn → Baby → Juvenile → Adult → Elder"
+          ? "　 ·　 " +
+            age.options[1].text +
+            " → Baby → Juvenile → Adult → Elder"
           : stages.length
             ? " · " + age.value
             : "");
@@ -123,7 +125,8 @@ function options() {
   document.getElementById("pose-label")!.hidden = featured;
   const specimen = animals.get(select.value as Species);
   stages = [];
-  if (specimen && SPECIES[specimen.species].family === "mammal") {
+  const turtle = specimen?.species === "turtle";
+  if (specimen && (turtle || SPECIES[specimen.species].family === "mammal")) {
     const maturity = maturityAge(specimen),
       life = lifespan(specimen);
     stages = [
@@ -138,6 +141,8 @@ function options() {
       age,
       angle: 0.53,
     }));
+    age.options[1].text = visualLifeStage(stages[0]);
+    document.getElementById("first-stage")!.textContent = age.options[1].text;
   }
   preview = stages[age.selectedIndex - 1];
   scrub.valueAsNumber = Math.max(0, age.selectedIndex - 1) * 100;
@@ -146,17 +151,19 @@ function options() {
   pose.replaceChildren();
   for (const s of plants.has(select.value)
     ? ["Mature", "Growing", "Old age", "Withering"]
-    : stages.length
-      ? [
-          "Exploring",
-          "Sleeping",
-          "Eating",
-          "Drinking",
-          "Stalking",
-          "Sprinting",
-          "Digging",
-        ]
-      : ["Exploring", "Sleeping", "Eating"])
+    : turtle
+      ? ["Walking", "Swimming", "Sleeping", "Eating", "Drinking"]
+      : stages.length
+        ? [
+            "Exploring",
+            "Sleeping",
+            "Eating",
+            "Drinking",
+            "Stalking",
+            "Sprinting",
+            "Digging",
+          ]
+        : ["Exploring", "Sleeping", "Eating"])
     pose.add(new Option(s, s));
   caption();
 }
@@ -184,6 +191,8 @@ function frame(now: number) {
   const featured = select.value === "featured",
     plant = plants.get(select.value);
   const all = stages.length > 0 && age.selectedIndex === 0;
+  const swimming = pose.value === "Swimming";
+  const travelling = swimming || pose.value === "Walking";
   const scale = stages.length ? SPECIES[stages[0].species].size : 1;
   const list = stages.length
     ? all
@@ -202,7 +211,7 @@ function frame(now: number) {
         : 0;
     a.z = 0;
     a.distance =
-      featured || pose.value === "Exploring"
+      featured || travelling || pose.value === "Exploring"
         ? time * 0.8
         : pose.value === "Sprinting"
           ? time * 1.95
@@ -216,7 +225,9 @@ function frame(now: number) {
       ? i === 1
         ? "Sleeping"
         : "Exploring"
-      : (pose.value as Animal["state"]);
+      : travelling
+        ? "Exploring"
+        : (pose.value as Animal["state"]);
   }
   if (plant) {
     const profile = PLANT_PROFILES[plant.kind][plant.variety];
@@ -239,8 +250,13 @@ function frame(now: number) {
     canvas.height !== Math.floor(height * ratio)
   )
     renderer.setSize(width, height, false);
+  const turtle = select.value === "turtle";
   const half = stages.length
-    ? scale * Math.max(all ? 6 : 1.65, (width / height) * 0.99)
+    ? scale *
+      Math.max(
+        all ? 6 : turtle ? 1.28 : 1.65,
+        (width / height) * (turtle ? 0.77 : 0.99),
+      )
     : Math.max(
         featured ? 4.35 : plant?.kind === "tree" ? 3 : 2.2,
         (width / height) * (plant?.kind === "tree" ? 2.8 : 1.2),
@@ -251,8 +267,12 @@ function frame(now: number) {
   camera.bottom = -camera.top;
   const y =
     terrainHeight(0, 0) +
-    (stages.length ? 0.59 * scale : plant?.kind === "tree" ? 1.7 : 0.35);
-  camera.position.set(0, y + (stages.length ? 2.25 : 4), 7);
+    (stages.length
+      ? (turtle ? 0.38 : 0.59) * scale
+      : plant?.kind === "tree"
+        ? 1.7
+        : 0.35);
+  camera.position.set(0, y + (turtle ? 3.6 : stages.length ? 2.25 : 4), 7);
   camera.lookAt(0, y, 0);
   camera.updateProjectionMatrix();
   meshes.update(
@@ -264,7 +284,7 @@ function frame(now: number) {
     [],
     [],
     [],
-    undefined,
+    swimming ? () => 0.5 : undefined,
     "gallery",
   );
   renderer.render(scene, camera);

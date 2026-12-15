@@ -1,10 +1,12 @@
-# Mammal rendering and frame times
+# Mammal and turtle rendering and frame times
 
 Open `gallery.html?species=fox` to compare newborns through elders. The age slider gives each growth interval equal space so the short baby stage is easy to inspect. It changes the gallery specimen only. On the island, maturation and longevity come from the live animal. The newborn label covers the first tenth of the time to maturity and remains part of the simulation's baby stage.
 
 ## Rendering budget
 
-The island reuses instanced geometry for every animal. Below 9 CSS pixels per world unit at the camera target it draws compact mammals, snakes, turtles and crabs. Zooming in enables a padded camera frustum and prioritises up to 24 nearby mammals for curved tails, projected coat patterns and face detail. The selected mammal gets priority if large enough to see. Other animals continue to simulate offscreen. No population limit or save migration is involved.
+The island reuses instanced geometry for every animal. Below 9 CSS pixels per world unit at the camera target it draws compact mammals, snakes, turtles and crabs. Zooming in enables a padded camera frustum. Up to 24 nearby mammals and turtles share the budget for curved tails, projected coat and shell patterns, and face detail. The selected animal gets priority if large enough to see. Other animals continue to simulate offscreen. No population limit or save migration is involved.
+
+Open `gallery.html?species=turtle` to compare walking, swimming and sleeping across five ages. Hatchling covers the same fraction of early growth as Newborn. The shell grows deeper as the turtle matures. The gallery uses a separate animation clock so a specimen can move while its age stays fixed.
 
 ## Desktop comparison
 
@@ -19,3 +21,16 @@ The starting snapshot contained 3,262 animals including 214 mammals, and 3,056 p
 An additional close-up test placed 500 extra mice within four world units of the origin on a test copy. It averaged 29.65 FPS with a 66.7 ms 99th percentile interval and a 72.9 ms worst interval. The widest view of the regular island had the longest single interval at 115.4 ms. A dense crowd can still hitch.
 
 FPS measures the game's frame callbacks during continuous camera motion. The 30 FPS limiter now carries fractional intervals forward, which contributes to the average improvement. The mesh time includes building and binding organism instances and excludes GPU execution. Updates also happen on camera changes, so counts differ between runs. The new build recorded 8–18 mesh updates per measured view. These short runs describe local rendering performance. They do not establish simulation throughput or mobile performance.
+
+## Cat, wolf, mouse and turtle follow-up
+
+Repeated the same desktop test against `86be310`, with the 30 FPS limiter in both runs. The crowd test again added 500 mice to a separate copy of the starting snapshot.
+
+| View | FPS before → after | 99th percentile interval in ms | Mean organism mesh update in ms |
+| --- | ---: | ---: | ---: |
+| Overview | 29.46 → 29.40 | 78.9 → 67.2 | 45.3 → 43.7 |
+| Medium | 29.61 → 29.85 | 60.7 → 54.6 | 25.3 → 22.8 |
+| Close | 29.76 → 29.99 | 54.6 → 48.5 | 19.9 → 17.7 |
+| Close with extra mice | 29.43 → 29.51 | 78.8 → 66.8 | 36.4 → 32.6 |
+
+Average rates stayed close to the cap. Individual frames still took up to 91.1 ms with the extra mice. Small differences between single runs may reflect timing and changes in the live simulation.
