@@ -63,11 +63,31 @@
         gap:12px;
         font-size:14px;
       }
+      #rotate {width:120px; accent-color:#365d43}
       #timeline input {width:100%; min-width:0; accent-color:#365d43; cursor:ew-resize}
       figcaption {
         text-align: center;
         padding: 12px;
       }
+      #stages {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        padding: 0 2% 12px;
+        margin-top: -40px;
+        position: relative;
+      }
+      #stages[hidden] {display:none}
+      #stages button {
+        background: transparent;
+        border: none;
+        cursor: pointer;
+        padding: 10px 1px;
+        font-weight: 600;
+        font-size: clamp(11px, 2vw, 15px);
+        overflow-wrap: anywhere;
+      }
+      #stages button:hover, #stages button:focus-visible {background:#ffffff88}
+      @media (max-width:600px){#stages{margin-top:-26px}}
     </style>
   </head>
   <body>
@@ -78,7 +98,7 @@
         >Specimen<select id="species">
           <option value="featured">Snake &amp; bug</option>
         </select></label
-      ><label id="age-label" hidden
+      ><label id="plumage-label" hidden>Bird type<select id="plumage"><option value="raptor">Raptor</option><option value="insectivore">Insect eater</option></select></label><label id="age-label" hidden
         >Life stage<select id="age">
           <option>All ages</option>
           <option>Newborn</option>
@@ -88,10 +108,11 @@
           <option>Elder</option>
         </select></label
       ><label id="pose-label">Animation<select id="pose"></select></label
-      ><button id="pause">Pause</button>
+      ><label id="rotate-label" hidden>Rotate models<input id="rotate" type="range" min="-180" max="180" value="30" /></label><button id="pause">Pause</button>
     </nav>
     <figure>
       <canvas></canvas>
+      <div id="stages" hidden></div>
       <figcaption></figcaption>
       <label id="timeline" hidden><span id="first-stage">Newborn</span><input type="range" min="0" max="400" value="0" aria-label="Preview age"/>Elder</label>
     </figure>

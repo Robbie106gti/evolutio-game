@@ -1,12 +1,12 @@
-# Mammal and turtle rendering and frame times
+# Animal rendering and frame times
 
 Open `gallery.html?species=fox` to compare newborns through elders. The age slider gives each growth interval equal space so the short baby stage is easy to inspect. It changes the gallery specimen only. On the island, maturation and longevity come from the live animal. The newborn label covers the first tenth of the time to maturity and remains part of the simulation's baby stage.
 
 ## Rendering budget
 
-The island reuses instanced geometry for every animal. Below 9 CSS pixels per world unit at the camera target it draws compact mammals, snakes, turtles and crabs. Zooming in enables a padded camera frustum. Up to 24 nearby mammals and turtles share the budget for curved tails, projected coat and shell patterns, and face detail. The selected animal gets priority if large enough to see. Other animals continue to simulate offscreen. No population limit or save migration is involved.
+The island reuses instanced geometry for every animal. Below 9 CSS pixels per world unit at the camera target it draws compact mammals, snakes, turtles and crabs. Zooming in enables a padded camera frustum. Up to 24 nearby animals across all species share the budget for curved tails, projected coat and shell patterns, and face detail. The selected animal gets priority if large enough to see. Other animals continue to simulate offscreen. No population limit or save migration is involved.
 
-Open `gallery.html?species=turtle` to compare walking, swimming and sleeping across five ages. Hatchling covers the same fraction of early growth as Newborn. The shell grows deeper as the turtle matures. The gallery uses a separate animation clock so a specimen can move while its age stays fixed.
+Open `gallery.html?species=turtle` to compare walking, swimming and sleeping across five ages. Hatchling covers the first third of a turtle's time to maturity. The shell grows deeper as the turtle matures. The gallery uses a separate animation clock so a specimen can move while its age stays fixed.
 
 ## Desktop comparison
 
@@ -34,3 +34,13 @@ Repeated the same desktop test against `86be310`, with the 30 FPS limiter in bot
 | Close with extra mice | 29.43 → 29.51 | 78.8 → 66.8 | 36.4 → 32.6 |
 
 Average rates stayed close to the cap. Individual frames still took up to 91.1 ms with the extra mice. Small differences between single runs may reflect timing and changes in the live simulation.
+
+## Wildlife gallery and shared detail
+
+Open `gallery.html?species=frog` to compare spawn, tadpole, froglet, adult and elder. Click a label to inspect one stage. The rotation slider turns the specimen around its own centre. Fish, birds, snakes, crocodiles and arthropods also use the five-stage gallery. The bird selector switches between raptors and insect eaters. These are stylised previews. Incubation uses the existing egg clock. The froglet tail shrinks as maturity approaches. The general bug, ant and crab use scaled young forms after incubation.
+
+The live island and gallery share the same species models. At most 24 animals of any species get close-up detail on the island. The remaining animals use simpler shapes according to their projected size. Small joint segments use a separate batch with no individual shadows at medium distance. Close-ups retain shadowed legs. Eggs and larvae use a separate instanced batch with a mapping from every component to the original egg.
+
+An early version stalled and lost its WebGL context in the extra-mice test. After separating the small joint geometry, increasing its initial buffer and omitting those individual shadows, two consecutive stress runs averaged 29.51 and 29.59 FPS. The worst interval was 84.9 ms. This is a local check on one GPU.
+
+The final regular island pass averaged 29.73 FPS at overview, 29.72 at medium distance and 29.90 close up. The medium view drew 2.93 million triangles per frame compared with 2.57 million in the preceding pass. The close view rose from 2.22 million to 2.47 million. Devices with less graphics capacity may see a larger change in frame rate.

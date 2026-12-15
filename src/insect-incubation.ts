@@ -9,12 +9,18 @@ type Larva = "fly" | "mosquito" | "frog";
 type FoodPatch = Pick<LandCell, "litter"> | Pond;
 type AlgaeQuery = (x: number, z: number, kind: "algae") => Pond | undefined;
 
-export function larvalStage(egg: Egg): Larva | undefined {
+export function larvalStage(
+  egg: Pick<Egg, "embryo" | "age" | "duration">,
+): Larva | undefined {
   const species = egg.embryo.species;
   if (species !== "frog" && species !== "fly" && species !== "mosquito") return;
   const fraction = egg.age / egg.duration;
   // Embryos begin on yolk; pupae and metamorphosing froglets finish on reserves.
-  if (fraction >= (species === "fly" ? 0.15 : 0.1) && fraction < (species === "fly" ? 0.72 : 0.85)) return species;
+  if (
+    fraction >= (species === "fly" ? 0.15 : 0.1) &&
+    fraction < (species === "fly" ? 0.72 : 0.85)
+  )
+    return species;
 }
 
 export function nurseryFood(stage: Larva, x: number, z: number, depth: number,

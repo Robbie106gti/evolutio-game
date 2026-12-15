@@ -1,3 +1,4 @@
+import { NurseryModels } from "./nursery-models.ts";
 import * as THREE from "three";
 import { type World } from "./sim.ts";
 import {
@@ -47,11 +48,10 @@ export class EnvironmentView {
     new THREE.MeshStandardMaterial({ color: "#e4d6b8" }),
     LAND_SIDE * LAND_SIDE * 3,
   );
-  eggs = new THREE.InstancedMesh(
-    new THREE.SphereGeometry(0.16, 8, 6),
-    new THREE.MeshStandardMaterial({ color: "#eee1b9" }),
-    560,
-  );
+  nursery: NurseryModels;
+  get eggs() {
+    return this.nursery.mesh;
+  }
   clouds = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial({
@@ -189,14 +189,8 @@ export class EnvironmentView {
     });
     this.dens.count = this.holes.count = 0;
     this.dens.frustumCulled = this.holes.frustumCulled = false;
-    scene.add(
-      this.dens,
-      this.holes,
-      this.mushrooms,
-      this.stems,
-      this.eggs,
-      this.catches,
-    );
+    this.nursery = new NurseryModels(scene);
+    scene.add(this.dens, this.holes, this.mushrooms, this.stems, this.catches);
     this.catches.count = 0;
     this.catches.frustumCulled = false;
     this.eggs.count = 0;
@@ -302,32 +296,23 @@ export class EnvironmentView {
       }
     this.catches.count = catchCount;
     this.catches.instanceMatrix.needsUpdate = true;
-    this.eggs.count = world.eggs.length;
+    this.nursery.begin();
     world.eggs.forEach((e, i) => {
-      this.dummy.position.set(
-        e.embryo.x +
-          (e.embryo.nursery?.kind === "nest"
-            ? Math.cos(e.embryo.id * 2.4) * 0.14
-            : 0),
-        terrainHeight(e.embryo.x, e.embryo.z, world.weather.land) +
-          e.embryo.altitude +
-          0.18,
-        e.embryo.z +
-          (e.embryo.nursery?.kind === "nest"
-            ? Math.sin(e.embryo.id * 2.4) * 0.14
-            : 0),
-      );
-      this.dummy.rotation.set(0, 0, 0);
-      this.dummy.scale.setScalar(e.buried ? 0.4 : 1);
-      this.eggs.setColorAt(
+      const a = e.embryo;
+      const offset = a.nursery?.kind === "nest" ? 0.14 : 0;
+      this.nursery.draw(
         i,
-        new THREE.Color(e.buried ? "#978363" : "#eee1b9"),
+        a,
+        e.age / e.duration,
+        a.x + Math.cos(a.id * 2.4) * offset,
+        terrainHeight(a.x, a.z, world.weather.land) + a.altitude + 0.18,
+        a.z + Math.sin(a.id * 2.4) * offset,
+        a.species === "frog" ? 0.72 : 1,
+        world.time,
+        e.buried,
       );
-      this.dummy.updateMatrix();
-      this.eggs.setMatrixAt(i, this.dummy.matrix);
     });
-    this.eggs.instanceMatrix.needsUpdate = true;
-    if (this.eggs.instanceColor) this.eggs.instanceColor.needsUpdate = true;
+    this.nursery.finish();
     let cloudCount = 0,
       shadeCount = 0;
     for (let i = 0; i < LAND_SIDE * LAND_SIDE; i++) {
@@ -425,7 +410,8 @@ export class EnvironmentView {
       this.dens.setMatrixAt(i, this.dummy.matrix);
       this.dummy.rotation.x = -Math.PI / 2;
       this.dummy.position.y =
-        terrainHeight(d.x, d.z, world.weather.land) + (d.pantry ? 0.155 + d.progress * 0.38 : 0.25);
+        terrainHeight(d.x, d.z, world.weather.land) +
+        (d.pantry ? 0.155 + d.progress * 0.38 : 0.25);
       this.dummy.scale.setScalar(d.progress);
       this.dummy.updateMatrix();
       this.holes.setMatrixAt(i, this.dummy.matrix);

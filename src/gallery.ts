@@ -1,12 +1,15 @@
 import * as THREE from "three";
 import { visualLifeStage } from "./appearance.ts";
-import { maturityAge, lifespan } from "./biology.ts";
+import { NurseryModels } from "./nursery-models.ts";
+import { maturityAge, lifespan, laysEggs } from "./biology.ts";
 import { World } from "./sim.ts";
 import { OrganismMeshes } from "./meshes.ts";
 import { SPECIES, PLANT_PROFILES } from "./species.ts";
 import { terrainHeight } from "./terrain.ts";
 import type { Animal, Plant, PlantKind, Species } from "./model.ts";
 
+const plumage = document.querySelector<HTMLSelectElement>("#plumage")!;
+const rotate = document.querySelector<HTMLInputElement>("#rotate")!;
 const select = document.querySelector<HTMLSelectElement>("#species")!,
   scrub = document.querySelector<HTMLInputElement>("#timeline input")!,
   age = document.querySelector<HTMLSelectElement>("#age")!,
@@ -34,6 +37,7 @@ Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 6, bottom: -6 });
 sun.shadow.bias = -0.0005;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 const camera = new THREE.OrthographicCamera(-4, 4, 2, -2, 0.1, 100);
+const nursery = new NurseryModels(scene,true);
 const meshes = new OrganismMeshes(scene),
   world = new World(88);
 const animals = new Map<Species, Animal>(),
@@ -84,9 +88,23 @@ button.onclick = () => {
 };
 updateButton();
 let stages: Animal[] = [];
+let eggIntervals = 0;
+const stageButtons = document.getElementById("stages")!;
+function stageLabel(a: Animal, t: number) {
+  if (t < eggIntervals) {
+    if (eggIntervals === 2 && t >= (a.species === "fly" ? 0.3 : 0.2))
+      return a.species === "frog" ? "Tadpole" : "Larva";
+    return a.species === "frog" ? "Spawn" : "Egg";
+  }
+  if (
+    (a.species === "fly" || a.species === "mosquito") &&
+    a.age < maturityAge(a)
+  )
+    return "Young adult";
+  return visualLifeStage(a);
+}
 let preview: Animal | undefined;
-// Give each growth interval equal slider space. The early stages of a
-// mammal's life would be nearly impossible to select on a linear scale.
+// Give each growth interval equal slider space, including incubation.
 function previewAge() {
   if (!stages.length) return;
   const t = scrub.valueAsNumber / 100;
@@ -95,10 +113,13 @@ function previewAge() {
     ...stages[0],
     age: THREE.MathUtils.lerp(stages[i].age, stages[i + 1].age, t - i),
   };
-  age.value = visualLifeStage(preview);
+  age.value = stageLabel(preview, t);
   caption();
 }
 let dirty = true;
+rotate.oninput = () => {
+  dirty = true;
+};
 new ResizeObserver(() => {
   dirty = true;
 }).observe(canvas);
@@ -106,17 +127,14 @@ function caption() {
   const all = stages.length && age.selectedIndex === 0;
   document.getElementById("timeline")!.hidden = !stages.length;
   scrub.setAttribute("aria-valuetext", age.value);
-  document.querySelector("figcaption")!.textContent =
+  stageButtons.hidden = !all;
+  const description = document.querySelector("figcaption")!;
+  description.hidden = !!all;
+  description.textContent =
     select.value === "featured"
       ? "Slithering snake　 ·　 Sleeping snake　 ·　 Crawling bug"
       : select.selectedOptions[0].text +
-        (all
-          ? "　 ·　 " +
-            age.options[1].text +
-            " → Baby → Juvenile → Adult → Elder"
-          : stages.length
-            ? " · " + age.value
-            : "");
+        (stages.length ? " · " + age.value : "");
   dirty = true;
 }
 function options() {
@@ -126,13 +144,22 @@ function options() {
   const specimen = animals.get(select.value as Species);
   stages = [];
   const turtle = specimen?.species === "turtle";
-  if (specimen && (turtle || SPECIES[specimen.species].family === "mammal")) {
+  const species = specimen?.species;
+  document.getElementById("plumage-label")!.hidden = species !== "bird";
+  document.getElementById("rotate-label")!.hidden = !specimen;
+  eggIntervals =
+    species && laysEggs(species)
+      ? species === "frog" || species === "fly" || species === "mosquito"
+        ? 2
+        : 1
+      : 0;
+  if (specimen) {
     const maturity = maturityAge(specimen),
       life = lifespan(specimen);
     stages = [
       0,
-      maturity * 0.26,
-      maturity * 0.64,
+      eggIntervals === 2 ? 0 : maturity * 0.24,
+      maturity * (species === "frog" ? 0.36 : 0.64),
       life * 0.42,
       life * 0.98,
     ].map((age, i) => ({
@@ -141,7 +168,18 @@ function options() {
       age,
       angle: 0.53,
     }));
-    age.options[1].text = visualLifeStage(stages[0]);
+    stageButtons.replaceChildren();
+    stages.map(stageLabel).forEach((label, i) => {
+      age.options[i + 1].text = label;
+      const stage = document.createElement("button");
+      stage.textContent = label;
+      stage.onclick = () => {
+        age.selectedIndex = i + 1;
+        age.dispatchEvent(new Event("change"));
+        age.focus();
+      };
+      stageButtons.append(stage);
+    });
     document.getElementById("first-stage")!.textContent = age.options[1].text;
   }
   preview = stages[age.selectedIndex - 1];
@@ -151,19 +189,27 @@ function options() {
   pose.replaceChildren();
   for (const s of plants.has(select.value)
     ? ["Mature", "Growing", "Old age", "Withering"]
-    : turtle
+    : turtle || species === "crocodile"
       ? ["Walking", "Swimming", "Sleeping", "Eating", "Drinking"]
-      : stages.length
-        ? [
-            "Exploring",
-            "Sleeping",
-            "Eating",
-            "Drinking",
-            "Stalking",
-            "Sprinting",
-            "Digging",
-          ]
-        : ["Exploring", "Sleeping", "Eating"])
+      : species === "frog"
+        ? ["Resting", "Hopping", "Swimming", "Sleeping", "Eating"]
+        : species === "fish"
+          ? ["Swimming", "Sleeping", "Eating"]
+          : species === "bird" || species === "fly" || species === "mosquito"
+            ? ["Resting", "Exploring", "Flying", "Sleeping", "Eating"]
+            : species && SPECIES[species].family !== "mammal"
+              ? ["Exploring", "Sleeping", "Eating"]
+              : stages.length
+                ? [
+                    "Exploring",
+                    "Sleeping",
+                    "Eating",
+                    "Drinking",
+                    "Stalking",
+                    "Sprinting",
+                    "Digging",
+                  ]
+                : ["Exploring", "Sleeping", "Eating"])
     pose.add(new Option(s, s));
   caption();
 }
@@ -176,6 +222,9 @@ age.onchange = () => {
 pose.onchange = () => {
   time = 0;
   caption();
+};
+plumage.onchange = () => {
+  dirty = true;
 };
 select.onchange = options;
 const requested = new URLSearchParams(location.search).get("species");
@@ -192,7 +241,9 @@ function frame(now: number) {
     plant = plants.get(select.value);
   const all = stages.length > 0 && age.selectedIndex === 0;
   const swimming = pose.value === "Swimming";
-  const travelling = swimming || pose.value === "Walking";
+  const flying = pose.value === "Flying";
+  const travelling =
+    swimming || flying || pose.value === "Walking" || pose.value === "Hopping";
   const scale = stages.length ? SPECIES[stages[0].species].size : 1;
   const list = stages.length
     ? all
@@ -203,13 +254,37 @@ function frame(now: number) {
       : plant
         ? []
         : [animals.get(select.value as Species)!];
+  const active: Animal[] = [];
+  nursery.begin();
   for (const [i, a] of list.entries()) {
+    if (stages.length) a.angle = (rotate.valueAsNumber * Math.PI) / 180;
+    if (a.species === "bird")
+      a.birdDiet = plumage.value === "raptor" ? "raptor" : "insectivore";
     a.x = all
-      ? [-4.1, -2.47, -0.5, 1.94, 4.62][i] * scale
+      ? [-4.6, -2.3, 0, 2.3, 4.6][i] *
+        scale *
+        (select.value === "crocodile" ? 1.39 : 1)
       : featured
         ? (i - 1) * 2.45
         : 0;
     a.z = 0;
+    const t = all ? i : scrub.valueAsNumber / 100;
+    if (stages.length && t < eggIntervals) {
+      nursery.draw(
+        i,
+        a,
+        t / eggIntervals,
+        a.x,
+        terrainHeight(0, 0) + scale * 0.24,
+        0,
+        scale * 0.88,
+        time,
+        false,
+        true,
+      );
+      continue;
+    }
+    active.push(a);
     a.distance =
       featured || travelling || pose.value === "Exploring"
         ? time * 0.8
@@ -218,17 +293,19 @@ function frame(now: number) {
           : pose.value === "Stalking"
             ? time * 0.37
             : 0;
-    if (stages.length)
-      a.altitude = terrainHeight(0, 0) - terrainHeight(a.x, a.z);
+    if (stages.length) a.altitude = flying ? 0.82 : 0;
     else a.age = 120 + time;
     a.state = featured
       ? i === 1
         ? "Sleeping"
         : "Exploring"
-      : travelling
-        ? "Exploring"
-        : (pose.value as Animal["state"]);
+      : swimming && a.species === "frog"
+        ? "Crossing river"
+        : travelling
+          ? "Exploring"
+          : (pose.value as Animal["state"]);
   }
+  nursery.finish();
   if (plant) {
     const profile = PLANT_PROFILES[plant.kind][plant.variety];
     const progress = Math.min(1, (time % 14) / 12);
@@ -251,11 +328,37 @@ function frame(now: number) {
   )
     renderer.setSize(width, height, false);
   const turtle = select.value === "turtle";
+  const croc = select.value === "crocodile";
+  const low = [
+    "snake",
+    "fish",
+    "frog",
+    "bug",
+    "ant",
+    "spider",
+    "fly",
+    "crab",
+    "mosquito",
+  ].includes(select.value);
+  const winged = select.value === "fly" || select.value === "mosquito";
+  const frameHeight = croc
+    ? 1.15
+    : select.value === "snake"
+      ? 0.926
+      : flying && !winged
+        ? 1.85
+        : winged
+          ? 1.04
+          : swimming
+            ? 0.81
+            : turtle || low
+              ? 0.78
+              : 0.99;
   const half = stages.length
     ? scale *
       Math.max(
-        all ? 6 : turtle ? 1.28 : 1.65,
-        (width / height) * (turtle ? 0.77 : 0.99),
+        all ? (croc ? 8.4 : 6) : croc ? 2.43 : turtle ? 1.28 : 1.65,
+        (width / height) * frameHeight,
       )
     : Math.max(
         featured ? 4.35 : plant?.kind === "tree" ? 3 : 2.2,
@@ -268,7 +371,8 @@ function frame(now: number) {
   const y =
     terrainHeight(0, 0) +
     (stages.length
-      ? (turtle ? 0.38 : 0.59) * scale
+      ? (flying ? 0.82 : 0) +
+        (winged ? 0.56 : turtle || low || croc ? 0.38 : 0.59) * scale
       : plant?.kind === "tree"
         ? 1.7
         : 0.35);
@@ -276,7 +380,7 @@ function frame(now: number) {
   camera.lookAt(0, y, 0);
   camera.updateProjectionMatrix();
   meshes.update(
-    list,
+    active,
     plant ? [plant] : [],
     time,
     plant?.id,

@@ -552,7 +552,9 @@ renderer.domElement.addEventListener("pointerup", (e) => {
     else if (h.object === organisms.nests || h.object === organisms.perches)
       selectedHome = `nest:${organisms.ids.get(h.object)![h.instanceId!]}`;
     else if (h.object === environmentView.eggs) {
-      const n = world.eggs[h.instanceId!]?.embryo.nursery;
+      const n =
+        world.eggs[environmentView.nursery.indices[h.instanceId!]]?.embryo
+          .nursery;
       if (n)
         selectedHome = n.kind === "nest" ? `nest:${n.owner}` : `den:${n.site}`;
     }
